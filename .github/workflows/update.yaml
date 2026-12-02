@@ -1,4 +1,4 @@
-8+8+name: Update Sleipnir versions
+name: Update Sleipnir versions
 
 on:
   schedule:
