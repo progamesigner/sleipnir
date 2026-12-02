@@ -541,6 +541,36 @@ class HermodTest(unittest.TestCase):
         self.assertIn('session_id: event.data.sessionID', plugin)
         self.assertIn('cwd: event.location?.directory', plugin)
 
+    def test_install_writes_flat_named_agy_hook_and_cleans_legacy(self):
+        hooks_path = self.path / '.gemini/config/hooks.json'
+        hooks_path.parent.mkdir(parents=True)
+        hooks_path.write_text(json.dumps({
+            'moshi-hook': {'Stop': [{'type': 'command', 'command': 'moshi-hook'}]},
+            'hooks': {'SessionStart': [{'hooks': [
+                {'type': 'command', 'command': 'sleipnir-hermod hook agy start', 'timeout': 3}]}]},
+        }))
+
+        def which(name):
+            return '/usr/bin/agy' if name == 'agy' else None
+
+        with patch.object(h.Path, 'home', return_value=self.path), \
+                patch.object(h.shutil, 'which', side_effect=which), \
+                patch.object(h, 'codex_supports_end', return_value=False), \
+                patch.dict(os.environ, {'CODEX_HOME': str(self.path / '.codex')}):
+            h.install()
+            first = hooks_path.read_text()
+            h.install()
+
+        self.assertEqual(hooks_path.read_text(), first)
+        data = json.loads(first)
+        self.assertNotIn('hooks', data)
+        self.assertIn('moshi-hook', data)
+        self.assertEqual(data['sleipnir-hermod'], {
+            'SessionStart': [
+                {'type': 'command', 'command': 'sleipnir-hermod hook agy start', 'timeout': 3},
+            ],
+        })
+
 
 if __name__ == '__main__':
     unittest.main()

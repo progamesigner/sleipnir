@@ -1056,6 +1056,43 @@ def install_hooks(path, agent, events, grouped=True):
     atomic_json(path, config)
 
 
+def install_agy_hooks(path):
+    config = json.loads(path.read_text()) if path.exists() else {}
+    if not isinstance(config, dict):
+        raise ValueError('hooks.json must be an object')
+    command = hook_command('agy', 'start')
+    # Remove the old Claude-style wrapper that broke agy's hooks.json parser.
+    legacy = config.get('hooks')
+    if isinstance(legacy, dict) and isinstance(legacy.get('SessionStart'), list):
+        kept = []
+        for group in legacy['SessionStart']:
+            if isinstance(group, dict) and isinstance(group.get('hooks'), list):
+                rest = [h for h in group['hooks'] if not (isinstance(h, dict) and h.get('command') == command)]
+                if rest:
+                    kept.append({**group, 'hooks': rest})
+            else:
+                kept.append(group)
+        if kept:
+            legacy['SessionStart'] = kept
+        else:
+            legacy.pop('SessionStart', None)
+        if not legacy:
+            config.pop('hooks', None)
+    named = config.setdefault('sleipnir-hermod', {})
+    if not isinstance(named, dict):
+        raise ValueError('sleipnir-hermod must be an object')
+    entries = named.setdefault('SessionStart', [])
+    if not isinstance(entries, list):
+        raise ValueError('SessionStart must be an array')
+    found = [h for h in entries if isinstance(h, dict) and h.get('command') == command]
+    for h in found:
+        h['type'] = 'command'
+        h['timeout'] = 3
+    if not found:
+        entries.append({'type': 'command', 'command': command, 'timeout': 3})
+    atomic_json(path, config)
+
+
 def codex_supports_end():
     if not shutil.which('codex'):
         return False
@@ -1121,14 +1158,17 @@ def install():
     if shutil.which('copilot'):
         targets.append((home / '.copilot/hooks/sleipnir-hermod.json', 'copilot',
                         [('sessionStart', 'start'), ('sessionEnd', 'end')], False))
-    if shutil.which('agy'):
-        targets.append((home / '.gemini/config/hooks.json', 'agy', [('SessionStart', 'start')], True))
     errors = []
     for path, agent, events, grouped in targets:
         try:
             install_hooks(path, agent, events, grouped)
         except (OSError, ValueError, TypeError) as error:
             errors.append(f'{agent}: {error}')
+    if shutil.which('agy'):
+        try:
+            install_agy_hooks(home / '.gemini/config/hooks.json')
+        except (OSError, ValueError, TypeError) as error:
+            errors.append(f'agy: {error}')
     if shutil.which('opencode'):
         plugin = home / '.config/opencode/plugins/sleipnir-hermod.js'
         plugin.parent.mkdir(parents=True, exist_ok=True)
