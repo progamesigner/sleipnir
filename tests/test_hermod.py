@@ -538,8 +538,8 @@ class HermodTest(unittest.TestCase):
         self.assertIn('id: "sleipnir-hermod"', plugin)
         self.assertIn('ctx.event.subscribe({', plugin)
         self.assertIn('types: ["session.created"]', plugin)
-        self.assertIn('session_id: event.data.sessionID', plugin)
-        self.assertIn('cwd: event.location?.directory', plugin)
+        self.assertIn('event.data?.sessionID', plugin)
+        self.assertIn('event.location?.directory', plugin)
 
     def test_install_writes_flat_named_agy_hook_and_cleans_legacy(self):
         hooks_path = self.path / '.gemini/config/hooks.json'
@@ -569,7 +569,84 @@ class HermodTest(unittest.TestCase):
             'SessionStart': [
                 {'type': 'command', 'command': 'sleipnir-hermod hook agy start', 'timeout': 3},
             ],
+            'PreInvocation': [
+                {'type': 'command', 'command': 'sleipnir-hermod hook agy start', 'timeout': 3},
+            ],
         })
+
+    def test_osc7577_frame_matches_herdr_core_vectors(self):
+        token = 'dummy-token-replace-me'
+        frame = h.osc7577_frame(74877, token, argv=['lazygit'], cwd='/home/user/src/project',
+                                timestamp=1795543200)
+        self.assertEqual(
+            frame,
+            b'\x1b]7577;pid=74877:time=1795543200:argv=bGF6eWdpdA==:'
+            b'cwd=L2hvbWUvdXNlci9zcmMvcHJvamVjdA==:'
+            b'mac=35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1\x07',
+        )
+        clear = h.osc7577_frame(74877, token, clear=True, timestamp=1795543200)
+        self.assertEqual(
+            clear,
+            b'\x1b]7577;pid=74877:time=1795543200:clear=1:'
+            b'mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93\x07',
+        )
+
+    def test_handle_hook_prefers_osc7577_and_falls_back_without_token(self):
+        tty = self.path / 'pts0'
+        tty.write_bytes(b'')
+        raw = json.dumps({'session_id': 'session-123', 'cwd': str(self.cwd)})
+        state = self.path / 'state'
+
+        with patch.dict(os.environ, {'HC_TERMINAL_ID': 't1', 'OSC7577_TOKEN': 'tok-abc'}, clear=False), \
+                patch.object(h, 'agent_process', return_value=(4242, ['claude', '--model', 'haiku'])), \
+                patch.object(h, 'process_tty', return_value=str(tty)):
+            h.handle_hook('claude', 'start', raw, state)
+
+        written = tty.read_bytes()
+        self.assertTrue(written.startswith(b'\x1b]7577;pid=4242:'))
+        self.assertTrue(written.endswith(b'\x07'))
+        inbox_files = sorted((state / 'inbox').glob('*.json'))
+        self.assertEqual(len(inbox_files), 1)
+        queued = json.loads(inbox_files[0].read_text())
+        self.assertEqual(queued['kind'], 'osc7577')
+        self.assertEqual(queued['terminal'], 't1')
+        self.assertEqual(queued['session_id'], 'session-123')
+
+        # Without OSC7577_TOKEN, hook falls back to normal Hermod start event.
+        inbox_files[0].unlink()
+        env = dict(os.environ, HC_TERMINAL_ID='t1')
+        env.pop('OSC7577_TOKEN', None)
+        with patch.dict(os.environ, env, clear=True), \
+                patch.object(h, 'agent_process', return_value=(4242, ['claude', '--model', 'haiku'])), \
+                patch.object(h, 'process_env', return_value={}):
+            h.handle_hook('claude', 'start', raw, state)
+
+        inbox_files = sorted((state / 'inbox').glob('*.json'))
+        self.assertEqual(len(inbox_files), 1)
+        queued = json.loads(inbox_files[0].read_text())
+        self.assertEqual(queued['kind'], 'start')
+
+    def test_osc7577_inbox_hands_off_existing_pane_and_skips_new_pane(self):
+        # Brand new terminal using OSC 7577 is not tracked as a Hermod pane.
+        osc_event = dict(kind='osc7577', agent='claude', session_id='session-999',
+                         terminal='t1', at=h.now())
+        self.r.apply_inbox(osc_event, 'osc-new.json')
+        self.assertEqual(h.panes(self.db), [])
+
+        # Existing Hermod pane handed off to OSC 7577 is closed so Hermod will not recover it.
+        pane = self.start('start-old.json')
+        self.r.eligible.add(pane['id'])
+        self.r.apply_inbox(
+            dict(kind='osc7577', agent='claude', session_id='session-123', terminal='t1', at=h.now()),
+            'osc-handoff.json',
+        )
+        self.assertEqual(h.panes(self.db)[0]['state'], 'closed')
+        self.assertNotIn(pane['id'], self.r.eligible)
+
+    def test_opencode_plugin_reports_resumed_session_argv(self):
+        plugin = h.opencode_plugin_source()
+        self.assertIn('process.argv', plugin)
+        self.assertIn('--session', plugin)
 
 
 if __name__ == '__main__':

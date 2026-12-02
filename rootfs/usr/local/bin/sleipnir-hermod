@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Persistent agent session recovery. Hooks only enqueue; serve owns all DB writes."""
 import argparse
+import base64
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -290,7 +292,7 @@ def proc_args(pid):
         return []
 
 
-def agent_argv(agent):
+def agent_process(agent):
     pid = os.getppid()
     for _ in range(20):
         args = proc_args(pid)
@@ -301,11 +303,85 @@ def agent_argv(agent):
         except (OSError, ValueError, IndexError):
             break
         if name == agent or any(Path(arg).name == agent for arg in args[:3]):
-            return args
+            return pid, args
         if parent <= 1 or parent == pid:
             break
         pid = parent
-    return []
+    return None, []
+
+
+def agent_argv(agent):
+    return agent_process(agent)[1]
+
+
+def process_env(pid):
+    try:
+        raw = Path(f'/proc/{pid}/environ').read_bytes()
+    except OSError:
+        return {}
+    result = {}
+    for entry in raw.split(b'\0'):
+        key, sep, value = entry.partition(b'=')
+        if sep and key:
+            result[key.decode(errors='replace')] = value.decode(errors='replace')
+    return result
+
+
+def process_tty(pid):
+    fallback = None
+    for fd in ('0', '1', '2'):
+        try:
+            target = os.readlink(f'/proc/{pid}/fd/{fd}')
+        except OSError:
+            continue
+        if target.startswith('/dev/pts/'):
+            return target
+        if target.startswith('/dev/tty') and fallback is None:
+            fallback = target
+    if fallback:
+        return fallback
+    return '/dev/tty' if os.path.exists('/dev/tty') else None
+
+
+def osc7577_frame(pid, token, argv=None, cwd=None, clear=False, timestamp=None):
+    ts = int(time.time()) if timestamp is None else int(timestamp)
+    if not token or int(pid) <= 0 or ts <= 0:
+        return None
+    if clear:
+        body = f'pid={int(pid)}:time={ts}:clear=1'
+    else:
+        if not argv or len(argv) > MAX_ARGS:
+            return None
+        b64 = lambda value: base64.b64encode(value.encode('utf-8')).decode('ascii')
+        body = f"pid={int(pid)}:time={ts}:argv={','.join(b64(arg) for arg in argv)}"
+        if cwd and os.path.isabs(cwd):
+            body += f':cwd={b64(cwd)}'
+    mac = hashlib.sha256(f'{body}:{token}'.encode('utf-8')).hexdigest()
+    frame = f'\x1b]7577;{body}:mac={mac}\x07'.encode('ascii')
+    return frame if len(frame) <= 8192 else None
+
+
+def emit_osc7577(pid, argv=None, cwd=None, clear=False):
+    if not pid:
+        return False
+    token = os.environ.get('OSC7577_TOKEN') or process_env(pid).get('OSC7577_TOKEN')
+    if not token:
+        return False
+    tty = process_tty(pid)
+    if not tty:
+        return False
+    frame = osc7577_frame(pid, token, argv=argv, cwd=cwd, clear=clear)
+    if not frame:
+        return False
+    try:
+        fd = os.open(tty, os.O_WRONLY | os.O_NOCTTY)
+        try:
+            os.write(fd, frame)
+        finally:
+            os.close(fd)
+        return True
+    except OSError:
+        return False
 
 
 def proc_children(pid):
@@ -611,6 +687,23 @@ def read_hook(agent, event, raw):
             'args': flat(launch_flags(agent, agent_argv(agent)))}
 
 
+def handle_hook(agent, event, raw, directory=None):
+    value = read_hook(agent, event, raw)
+    if not value:
+        return False
+    pid, _ = agent_process(agent)
+    if event == 'start' and pid:
+        argv = resume_argv(agent, value['session_id'], value['args'])
+        if emit_osc7577(pid, argv=argv, cwd=value['cwd']):
+            enqueue({'kind': 'osc7577', 'agent': agent, 'terminal': value['terminal'],
+                     'session_id': value['session_id'], 'at': value['at']}, directory)
+            return True
+    if event == 'end' and pid and classify(value) in {'closed', 'pending-exit'}:
+        emit_osc7577(pid, clear=True)
+    enqueue(value, directory)
+    return True
+
+
 class Reconciler:
     def __init__(self, db, directory, core=hc):
         self.db, self.directory, self.core = db, directory, core
@@ -689,7 +782,16 @@ class Reconciler:
             return False
         pane_id = value.get('pane_id')
         with self.db:
-            if kind == 'start' and terminal:
+            if kind == 'osc7577':
+                target = pane
+                if target is None and value.get('agent') and value.get('session_id'):
+                    target = self.db.execute(
+                        "SELECT * FROM pane WHERE agent=? AND session_id=? AND state<>'closed'",
+                        (value['agent'], value['session_id'])).fetchone()
+                if target is not None:
+                    pane_id = target['id']
+                    self.transition(target, 'closed', {'reason': 'osc7577'})
+            elif kind == 'start' and terminal:
                 pane_id = upsert_start(self.db, terminal, value)
                 # A start queued before the terminal's current program began says nothing about it.
                 if value.get('at', 0) >= program_started_ms(terminal):
@@ -1002,6 +1104,9 @@ def launch(directory, pane_id):
     if session_held(pane['agent'], pane['session_id']):
         raise ValueError('session is already running')
     process = subprocess.Popen(args, cwd=pane_cwd(pane))
+    if emit_osc7577(process.pid, argv=args, cwd=pane_cwd(pane)):
+        enqueue({'kind': 'osc7577', 'agent': pane['agent'], 'terminal': pane['herdr_terminal_id'],
+                 'session_id': pane['session_id'], 'at': now()}, directory)
     previous = {}
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         handler = (lambda signum, frame: None) if sig == signal.SIGINT else (lambda signum, frame: process.send_signal(signum))
@@ -1081,15 +1186,16 @@ def install_agy_hooks(path):
     named = config.setdefault('sleipnir-hermod', {})
     if not isinstance(named, dict):
         raise ValueError('sleipnir-hermod must be an object')
-    entries = named.setdefault('SessionStart', [])
-    if not isinstance(entries, list):
-        raise ValueError('SessionStart must be an array')
-    found = [h for h in entries if isinstance(h, dict) and h.get('command') == command]
-    for h in found:
-        h['type'] = 'command'
-        h['timeout'] = 3
-    if not found:
-        entries.append({'type': 'command', 'command': command, 'timeout': 3})
+    for event_name in ('SessionStart', 'PreInvocation'):
+        entries = named.setdefault(event_name, [])
+        if not isinstance(entries, list):
+            raise ValueError(f'{event_name} must be an array')
+        found = [h for h in entries if isinstance(h, dict) and h.get('command') == command]
+        for h in found:
+            h['type'] = 'command'
+            h['timeout'] = 3
+        if not found:
+            entries.append({'type': 'command', 'command': command, 'timeout': 3})
     atomic_json(path, config)
 
 
@@ -1116,26 +1222,38 @@ export default Plugin.define({
   id: "sleipnir-hermod",
   setup(ctx) {
     const controller = new AbortController()
+    const report = async (sessionID, directory) => {
+      if (!sessionID) return
+      try {
+        const child = Bun.spawn(["sleipnir-hermod", "hook", "opencode", "start"], {
+          stdin: new Blob([JSON.stringify({
+            session_id: sessionID,
+            cwd: directory,
+          })]),
+          stdout: "ignore",
+          stderr: "ignore",
+        })
+        await child.exited
+      } catch (error) {
+        console.error("sleipnir-hermod hook failed", error)
+      }
+    }
+    const resumedSession = () => {
+      for (let i = 2; i < process.argv.length; i += 1) {
+        const arg = process.argv[i]
+        if (arg === "--session" || arg === "-s") return process.argv[i + 1]
+        if (arg.startsWith("--session=")) return arg.slice("--session=".length)
+      }
+      return null
+    }
+    void report(resumedSession(), process.cwd())
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({
           types: ["session.created"],
           signal: controller.signal,
         })) {
-          if (!event.data?.sessionID) continue
-          try {
-            const child = Bun.spawn(["sleipnir-hermod", "hook", "opencode", "start"], {
-              stdin: new Blob([JSON.stringify({
-                session_id: event.data.sessionID,
-                cwd: event.location?.directory,
-              })]),
-              stdout: "ignore",
-              stderr: "ignore",
-            })
-            await child.exited
-          } catch (error) {
-            console.error("sleipnir-hermod hook failed", error)
-          }
+          await report(event.data?.sessionID, event.location?.directory)
         }
       } catch (error) {
         if (!controller.signal.aborted) console.error("sleipnir-hermod event subscription failed", error)
@@ -1191,9 +1309,7 @@ def main():
     if args.command == 'hook':
         try:
             if os.environ.get('SLEIPNIR_ENABLE_HERMOD', '0') == '1':
-                value = read_hook(args.agent, args.event, sys.stdin.read(1024 * 1024))
-                if value:
-                    enqueue(value)
+                handle_hook(args.agent, args.event, sys.stdin.read(1024 * 1024))
         except Exception:
             pass
         return 0
