@@ -91,6 +91,13 @@ class HermodTest(unittest.TestCase):
         event = dict(kind='end', agent='copilot', reason='user_exit')
         self.assertEqual(h.classify(event), 'pending-exit')
         self.assertEqual(h.classify(event, process_alive=False), 'closed')
+        self.assertEqual(h.classify({'kind': 'end', 'agent': 'codex', 'reason': 'prompt_input_exit'}), 'closed')
+        self.assertEqual(h.classify({'kind': 'end', 'agent': 'codex', 'reason': 'logout'}), 'closed')
+        self.assertEqual(h.classify({'kind': 'end', 'agent': 'codex', 'reason': 'clear'}), 'observe')
+        self.assertEqual(h.classify({'kind': 'end', 'agent': 'codex', 'reason': 'compact'}), 'observe')
+        codex_other = {'kind': 'end', 'agent': 'codex', 'reason': 'other'}
+        self.assertEqual(h.classify(codex_other), 'pending-exit')
+        self.assertEqual(h.classify(codex_other, process_alive=False), 'closed')
 
     def test_phase1_mapping_incarnation_and_labels(self):
         pane = self.start()
@@ -515,11 +522,22 @@ class HermodTest(unittest.TestCase):
         path = self.path / 'codex-hooks.json'
         path.write_text(json.dumps({'hooks': {'SessionStart': [{'hooks': [
             {'type': 'command', 'command': 'sleipnir-hermod hook codex start', 'timeout': 3}]}]}}))
-        h.install_hooks(path, 'codex', [('SessionStart', 'start', 'startup|resume|clear|compact'), ('SessionEnd', 'end')])
+        h.install_hooks(path, 'codex', [('SessionStart', 'start', 'startup|resume|clear|compact|new'), ('SessionEnd', 'end')])
         hooks = json.loads(path.read_text())['hooks']
         self.assertEqual(len(hooks['SessionStart']), 1)
-        self.assertEqual(hooks['SessionStart'][0]['matcher'], 'startup|resume|clear|compact')
+        self.assertEqual(hooks['SessionStart'][0]['matcher'], 'startup|resume|clear|compact|new')
         self.assertNotIn('matcher', hooks['SessionEnd'][0])
+
+    def test_install_codex_matcher_includes_new(self):
+        codex_home = self.path / '.codex'
+        with patch.object(h.Path, 'home', return_value=self.path), \
+                patch.object(h.shutil, 'which', return_value=None), \
+                patch.object(h, 'codex_supports_end', return_value=True), \
+                patch.dict(os.environ, {'CODEX_HOME': str(codex_home)}):
+            h.install()
+        hooks = json.loads((codex_home / 'hooks.json').read_text())['hooks']
+        self.assertEqual(hooks['SessionStart'][0]['matcher'], 'startup|resume|clear|compact|new')
+        self.assertEqual(hooks['SessionEnd'][0]['hooks'][0]['command'], 'sleipnir-hermod hook codex end')
 
 
     def test_install_writes_v2_opencode_plugin(self):
@@ -537,9 +555,10 @@ class HermodTest(unittest.TestCase):
         self.assertIn('export default Plugin.define({', plugin)
         self.assertIn('id: "sleipnir-hermod"', plugin)
         self.assertIn('ctx.event.subscribe({', plugin)
-        self.assertIn('types: ["session.created"]', plugin)
+        self.assertIn('types: ["session.created", "session.updated"]', plugin)
         self.assertIn('event.data?.sessionID', plugin)
         self.assertIn('event.location?.directory', plugin)
+        self.assertIn('lastKey', plugin)
 
     def test_install_writes_flat_named_agy_hook_and_cleans_legacy(self):
         hooks_path = self.path / '.gemini/config/hooks.json'
@@ -647,6 +666,23 @@ class HermodTest(unittest.TestCase):
         plugin = h.opencode_plugin_source()
         self.assertIn('process.argv', plugin)
         self.assertIn('--session', plugin)
+
+    def test_handle_hook_codex_end_emits_osc7577_clear_on_exit_only(self):
+        tty = self.path / 'pts1'
+        tty.write_bytes(b'')
+        state = self.path / 'state'
+
+        with patch.dict(os.environ, {'HC_TERMINAL_ID': 't1', 'OSC7577_TOKEN': 'tok-abc'}, clear=False), \
+                patch.object(h, 'agent_process', return_value=(4242, ['codex'])), \
+                patch.object(h, 'process_tty', return_value=str(tty)):
+            h.handle_hook('codex', 'end', json.dumps({'session_id': 'session-123', 'reason': 'clear'}), state)
+            self.assertEqual(tty.read_bytes(), b'')
+            h.handle_hook('codex', 'end', json.dumps({'session_id': 'session-123', 'reason': 'other'}), state)
+
+        written = tty.read_bytes()
+        self.assertTrue(written.startswith(b'\x1b]7577;pid=4242:'))
+        self.assertIn(b':clear=1:', written)
+        self.assertTrue(written.endswith(b'\x07'))
 
 
 if __name__ == '__main__':

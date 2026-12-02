@@ -250,6 +250,12 @@ def classify(event, process_alive=True):
     if kind == 'end':
         if event.get('agent') == 'claude' and event.get('reason') in {'prompt_input_exit', 'logout'}:
             return 'closed'
+        if event.get('agent') == 'codex':
+            reason = event.get('reason')
+            if reason in {'prompt_input_exit', 'logout'}:
+                return 'closed'
+            if reason not in {'clear', 'compact'}:
+                return 'pending-exit' if process_alive else 'closed'
         if event.get('agent') == 'copilot' and event.get('reason') == 'user_exit':
             return 'pending-exit' if process_alive else 'closed'
     if kind == 'launch-exit':
@@ -1222,8 +1228,12 @@ export default Plugin.define({
   id: "sleipnir-hermod",
   setup(ctx) {
     const controller = new AbortController()
+    let lastKey = null
     const report = async (sessionID, directory) => {
       if (!sessionID) return
+      const key = `${sessionID}\\0${directory || ""}`
+      if (key === lastKey) return
+      lastKey = key
       try {
         const child = Bun.spawn(["sleipnir-hermod", "hook", "opencode", "start"], {
           stdin: new Blob([JSON.stringify({
@@ -1233,8 +1243,10 @@ export default Plugin.define({
           stdout: "ignore",
           stderr: "ignore",
         })
-        await child.exited
+        const code = await child.exited
+        if (code !== 0) lastKey = null
       } catch (error) {
+        lastKey = null
         console.error("sleipnir-hermod hook failed", error)
       }
     }
@@ -1250,7 +1262,7 @@ export default Plugin.define({
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({
-          types: ["session.created"],
+          types: ["session.created", "session.updated"],
           signal: controller.signal,
         })) {
           await report(event.data?.sessionID, event.location?.directory)
@@ -1268,7 +1280,7 @@ export default Plugin.define({
 def install():
     home = Path.home()
     # Without a matcher Codex does not run SessionStart hooks when a session is resumed.
-    codex_events = [('SessionStart', 'start', 'startup|resume|clear|compact')]
+    codex_events = [('SessionStart', 'start', 'startup|resume|clear|compact|new')]
     if codex_supports_end():
         codex_events.append(('SessionEnd', 'end'))
     targets = [(home / '.claude/settings.json', 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')], True),
