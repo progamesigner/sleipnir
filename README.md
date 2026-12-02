@@ -182,12 +182,8 @@ Delete the override in `~/.local/bin` to fall back to the image baseline.
 ### Tailscale
 
 `tailscaled` keeps its identity and SSH host keys in `TS_STATE_DIR` (default
-`/var/lib/tailscale`). Its disposable log spool uses `TS_LOGS_DIR` (default
-`/run/tailscale/logs`), created with ownership for `ubuntu` before the daemon
-starts. Keep that directory on local storage: synchronous log rotation on a
-network filesystem can block logging and operations holding backend locks.
-Pending uploaded logs and the log ID may be lost on container replacement;
-the Tailscale node identity stays on the persistent volume.
+`/var/lib/tailscale`). Its log spool and log ID live there too, unless
+`TS_LOGS_DIR` points elsewhere.
 
 ### Health checks and recovery
 
