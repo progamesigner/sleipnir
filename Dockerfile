@@ -167,6 +167,28 @@ RUN case "${TARGETARCH}" in \
  && /usr/local/bin/herdr-core --version \
  && rm -f /tmp/manifest.json /tmp/herdr-core.tar.gz /tmp/herdr-core
 
+FROM fetcher AS rex
+
+ARG REX_VERSION=none
+
+# Rex's release API serves only the latest archive; its signed apt repository serves a pinned one
+RUN install -d -m 0755 /etc/apt/keyrings \
+ && curl -fsSL -o /etc/apt/keyrings/rex-archive-keyring.gpg https://pkgs.superlogical.com/rex/keys/rex-archive-keyring.gpg \
+ && install -d /tmp/rex-apt \
+ && printf '%s\n' \
+        'Types: deb' \
+        'URIs: https://pkgs.superlogical.com/rex/apt' \
+        'Suites: stable' \
+        'Components: main' \
+        'Signed-By: /etc/apt/keyrings/rex-archive-keyring.gpg' \
+        > /tmp/rex-apt/rex.sources \
+ && apt-get update -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/tmp/rex-apt \
+ && cd /tmp \
+ && apt-get download -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/tmp/rex-apt rex=${REX_VERSION} \
+ && dpkg-deb -x /tmp/rex_${REX_VERSION}_*.deb /opt/rex \
+ && /opt/rex/usr/bin/rex version \
+ && rm -rf /tmp/rex_*.deb /tmp/rex-apt /var/lib/apt/lists/*
+
 FROM installer AS moshi
 
 ARG MOSHI_VERSION=latest
@@ -383,6 +405,9 @@ COPY --from=herdr /usr/local/bin/herdr /usr/local/bin/herdr
 COPY --from=herdr-core /usr/local/bin/herdr-core /usr/local/bin/herdr-core
 COPY --from=moshi /usr/local/bin/moshi-hook /usr/local/bin/moshi-hook
 COPY --from=osewa /usr/local/bin/osewa /usr/local/bin/osewa
+COPY --from=rex /opt/rex/usr/bin/ /usr/bin/
+COPY --from=rex /opt/rex/usr/share/terminfo/ /usr/share/terminfo/
+COPY --from=rex /opt/rex/etc/ssh/ssh_config.d/50-rex.conf /etc/ssh/ssh_config.d/50-rex.conf
 COPY --from=supercronic /supercronic /usr/local/bin/supercronic
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=lang-bun /usr/local/bin/bun /usr/local/bin/bun
@@ -410,7 +435,7 @@ RUN set -eu ; \
  && install -d -o ubuntu -g ubuntu -m 0755 /usr/local/npm /usr/local/npm/bin /usr/local/npm/lib /usr/local/uv /usr/local/uv/bin /usr/local/uv/tools ; \
     export PATH=/usr/local/go/bin:/opt/go/bin:/usr/local/bin:/usr/local/npm/bin:/usr/local/uv/bin:/usr/local/share/antigravity-cli/bin:/usr/local/share/claude-code/bin:/usr/local/share/codex/bin:/usr/local/share/copilot-cli/bin:/usr/local/share/opencode/bin:${PATH} ; \
     missing="" ; \
-    for binary in agy bun cc claude code codex composer copilot cargo deno docker gh go hc herdr herdr-core k9s kubectl make moshi-hook node npm opencode osewa php python3 rustc sudo tailscale tailscaled uv uvx ; do \
+    for binary in agy bun cc claude code codex composer copilot cargo deno docker gh go hc herdr herdr-core k9s kubectl make moshi-hook node npm opencode osewa php python3 rex rustc sudo tailscale tailscaled uv uvx ; do \
         command -v "${binary}" > /dev/null 2>&1 || missing="${missing} ${binary}" ; \
     done ; \
     if [ -n "${missing}" ] ; then echo "missing binaries:${missing}" >&2 ; exit 1 ; fi ; \
@@ -472,6 +497,7 @@ ENV SLEIPNIR_ENABLE_OSEWA=1
 ENV SLEIPNIR_ENABLE_RC_AGY=0
 ENV SLEIPNIR_ENABLE_RC_CLAUDE=0
 ENV SLEIPNIR_ENABLE_RC_CODEX=0
+ENV SLEIPNIR_ENABLE_REX=0
 ENV SLEIPNIR_ENABLE_SCHEDULER=0
 ENV SLEIPNIR_ENABLE_TAILSCALE=0
 

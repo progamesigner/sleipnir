@@ -15,6 +15,7 @@ type SourceKind = Literal[
     'releases',
     'tags',
     'plain',
+    'json',
     'go',
     'node',
     'rust',
@@ -108,6 +109,10 @@ class GoResponse(TypedDict):
 
 
 class NpmResponse(TypedDict):
+    version: str
+
+
+class VersionResponse(TypedDict):
     version: str
 
 
@@ -249,6 +254,13 @@ CATALOG: list[Dependency] = [
         kind='plain',
         source='https://cdn.getmoshi.app/hook/latest/version.txt',
         prefix='v',
+        policy='major',
+    ),
+    Dependency(
+        name='REX_VERSION',
+        kind='json',
+        source='https://blob.superlogical.com/api/releases/rex/stable',
+        prefix='',
         policy='major',
     ),
     Dependency(
@@ -531,6 +543,9 @@ def candidates(
                 'url': f'https://www.npmjs.com/package/{source}/v/{package["version"]}',
             }
         ]
+    elif kind == 'json':
+        value = fetch_json(token, source, VersionResponse)['version']
+        records = [{'version': value.removeprefix(prefix), 'notes': '', 'url': source}]
     elif kind == 'plain':
         records = [
             {

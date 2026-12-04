@@ -24,6 +24,7 @@ One container image that hosts a whole agent fleet: [Herdr](https://herdr.dev) m
 | `rc-claude-log` | longrun | always; logger for `rc-claude` | s6 restarts it |
 | `rc-codex` | longrun | `SLEIPNIR_ENABLE_RC_CODEX` (default 0) | s6 restarts it |
 | `scheduler` | longrun | `SLEIPNIR_ENABLE_SCHEDULER` (default 0) | s6 restarts it |
+| `rex` | longrun | `SLEIPNIR_ENABLE_REX` (default 0) | s6 restarts it |
 
 Every service drops to `ubuntu` with `s6-setuidgid`. Only the s6 supervision tree runs as root, which is s6-overlay's normal arrangement.
 
@@ -63,6 +64,10 @@ The image pins the osewa release in `versions`. osewa documents hourly auto-upda
 `scheduler` runs a user-authored crontab with [Supercronic](https://github.com/aptible/supercronic). Supercronic fits the container better than `cron` or a systemd timer: PID 1 is `s6-svscan`, systemd is offline, and Supercronic is one static binary that logs to stdout without needing root or setuid. The service validates the crontab, drops to `ubuntu`, and watches the file for changes, including Kubernetes ConfigMap atomic updates.
 
 The default crontab is `/etc/sleipnir/scheduler/crontab`; override it with `SLEIPNIR_SCHEDULER_CRONTAB`. One file can hold any number of jobs and may set `CRON_TZ` itself. Commands should use absolute paths. They start in `/home/ubuntu` unless `SLEIPNIR_SCHEDULER_WORKDIR` says otherwise. A missing or empty crontab brings the service down cleanly because having nothing scheduled is a normal state.
+
+`rex` runs a [Rex](https://www.superlogical.com/rex) server as `ubuntu` with `rex server run`. The image installs the `rex` package pinned in `versions` from Superlogical's signed apt repository, but keeps only the binary, the `xterm-rex` terminfo entry and the SSH snippet that downgrades `TERM` for hosts without it. The package's systemd units cannot run here, for the same reason as `rc-agy`, so s6 is the service manager. Any `rex` command starts a personal server when none is running, and that server stops about 10 seconds after its last session closes. The service keeps one running instead, so sessions stay available with nobody attached. When another Rex server already holds the socket, such as one a `rex` command started, the service waits for that server to end instead of restarting every second. The health check ignores the service.
+
+`SLEIPNIR_REX_ARGS` adds options to `rex server run`. By default the server listens only on its Unix socket, `/home/ubuntu/.local/state/rex/run/server.sock`, because the container has no `/run/user`. To reach it from another device, use SSH (`rex -S ssh://ubuntu@<TS_HOSTNAME> ls`) or add a network listener such as `--extra-listen tailnet://:7297` (see Superlogical's remote access docs). A connection gets everything the server can do, including running programs as `ubuntu`, so open it only to the people your tailnet ACLs already trust with this pod. Saved sessions live in `/home/ubuntu/.local/state/rex`; mount a volume there (see [Volumes](#volumes)) to keep them across restarts. Running programs still end with the container. To let Moshi list Rex sessions, run `moshi-hook set rex-server /home/ubuntu/.local/state/rex/run/server.sock` once; the setting lives in `/home/ubuntu/.config/moshi`.
 
 ## Agent CLIs
 
@@ -169,6 +174,8 @@ Delete the override in `~/.local/bin` to fall back to the image baseline.
 | `OSEWA_LISTEN` | `:7322` | osewa listen address. TCP (TLS WebSocket) and UDP (QUIC) share the port. |
 | `OSEWA_NAME` | `$TS_HOSTNAME` | Server name that osewa clients see; falls back to `sleipnir`. |
 | `OSEWA_QUIC` | `1` | Set to `0` to pass `--no-quic` when only TCP reaches the pod. Clients still work over TCP, about 300 ms slower per connection. |
+| `SLEIPNIR_ENABLE_REX` | `0` | Set to `1` to keep a Rex server running. |
+| `SLEIPNIR_REX_ARGS` | — | Extra `rex server run` options, split on whitespace, such as `--extra-listen` or `--state-dir`. |
 | `SLEIPNIR_ENABLE_CODE_TUNNEL` | `0` | Set to `1` to run the VS Code tunnel. |
 | `CODE_TUNNEL_NAME` | `sleipnir` | Name shown in vscode.dev. The CLI lowercases the name and accepts only letters, digits and `-`, up to 20 characters, so an uppercase value registers lowercased. |
 | `CLAUDE_RC_NAME` | `$TS_HOSTNAME` | Name shown in the Claude app. It is also passed as the session name prefix; without it the prefix falls back to the hostname, which under Kubernetes is the pod name unless the pod sets `hostname`. |
@@ -265,6 +272,7 @@ Each agent keeps its own credentials, so each gets its own volume. On every star
 | `/home/ubuntu/.config/herdr-core` | herdr-core `config.toml` and templates |
 | `/home/ubuntu/.local/state/sleipnir` | Hermod database, lock, hook inbox and the machine ID; requires a persistent volume |
 | `/home/ubuntu/.local/state/herdr-core` | herdr-core socket, terminal records, saved screens, machines; created `0700` because screens may hold secrets |
+| `/home/ubuntu/.local/state/rex` | Rex saved sessions, host identity and socket; created `0700`, the mode Rex uses itself, because sessions may hold secrets |
 | `/home/ubuntu/.config/moshi` | Moshi settings |
 | `/home/ubuntu/.local/state/moshi` | Moshi **pairing secret** — lose it and you pair the phone again |
 | `/home/ubuntu/.config/osewa` | osewa `server.key` and the `devices` allow list; lose it and every client enrolls again |
