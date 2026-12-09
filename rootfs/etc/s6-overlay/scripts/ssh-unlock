@@ -1,0 +1,44 @@
+#!/command/with-contenv sh
+
+passphrases=${SLEIPNIR_SSH_PASSPHRASES:-/run/secrets/ssh}
+keys=/home/ubuntu/.ssh
+
+export HOME=/home/ubuntu
+
+work=$(s6-setuidgid ubuntu mktemp -d)
+trap 'rm -rf "${work}"; find "${passphrases}" -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null' EXIT
+
+# Exit status 2 means ssh-add could not reach the agent; 1 only means it holds no keys yet.
+s6-setuidgid ubuntu ssh-add -l > /dev/null 2>&1
+if [ $? -eq 2 ] ; then
+    echo "sleipnir: ssh-agent is not reachable at ${SSH_AUTH_SOCK}, SSH keys stay out of it" >&2
+    exit 0
+fi
+
+for file in "${passphrases}"/* ; do
+    [ -f "${file}" ] || continue
+    [ -f "${keys}/$(basename "${file}")" ] || echo "sleipnir: no SSH key $(basename "${file}"), skipping its passphrase" >&2
+done
+
+for public in "${keys}"/*.pub ; do
+    key=${public%.pub}
+    name=$(basename "${key}")
+    [ -f "${key}" ] || continue
+
+    rm -f "${work}/passphrase" "${work}/asked"
+    if s6-setuidgid ubuntu ssh-keygen -y -P '' -f "${key}" > /dev/null 2>&1 ; then
+        : > "${work}/asked"
+    elif [ -f "${passphrases}/${name}" ] ; then
+        s6-setuidgid ubuntu sh -c 'tr -d "\n" > "$1"' sh "${work}/passphrase" < "${passphrases}/${name}"
+    else
+        echo "sleipnir: SSH key ${name} has a passphrase but ${passphrases}/${name} is missing, skipping it" >&2
+        continue
+    fi
+
+    if SSH_ASKPASS=/etc/s6-overlay/scripts/ssh-askpass SSH_ASKPASS_REQUIRE=force SLEIPNIR_SSH_ASKPASS_DIR="${work}" \
+        s6-setuidgid ubuntu ssh-add -q "${key}" < /dev/null > /dev/null 2>&1 ; then
+        echo "sleipnir: added SSH key ${name} to ssh-agent"
+    else
+        echo "sleipnir: could not add SSH key ${name}, wrong passphrase or unreadable key" >&2
+    fi
+done

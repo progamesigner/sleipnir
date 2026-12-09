@@ -1,0 +1,5 @@
+#!/bin/sh
+# ssh-add asks again after a wrong passphrase; answer once so it gives up instead of looping.
+[ -e "${SLEIPNIR_SSH_ASKPASS_DIR}/asked" ] && exit 0
+: > "${SLEIPNIR_SSH_ASKPASS_DIR}/asked"
+cat "${SLEIPNIR_SSH_ASKPASS_DIR}/passphrase"

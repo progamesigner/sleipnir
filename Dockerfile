@@ -486,6 +486,7 @@ ENV GOROOT=/usr/local/go
 ENV NPM_CONFIG_PREFIX=/usr/local/npm
 ENV S6_KEEP_ENV=1
 ENV SLEIPNIR_WORKSPACE=/home/ubuntu/workspaces
+ENV SSH_AUTH_SOCK=/home/ubuntu/.local/state/sleipnir/ssh-agent.sock
 ENV TS_STATE_DIR=/var/lib/tailscale
 ENV UV_TOOL_BIN_DIR=/usr/local/uv/bin
 ENV UV_TOOL_DIR=/usr/local/uv/tools
