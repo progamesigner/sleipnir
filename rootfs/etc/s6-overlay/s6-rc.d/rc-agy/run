@@ -4,4 +4,8 @@
 
 cd "${SLEIPNIR_WORKSPACE:-/home/ubuntu/workspaces}" || exit 1
 
-exec s6-setuidgid ubuntu agy remote-control serve
+# agy's sandbox passes the environment through unchanged, so start it without secrets.
+secrets=$(env | cut -d= -f1 | grep -E '^[A-Za-z_][A-Za-z0-9_]*$' | grep -E 'KEY|TOKEN|SECRET' | sed 's/^/--unset=/')
+
+# shellcheck disable=SC2086
+exec s6-setuidgid ubuntu env $secrets agy remote-control serve
