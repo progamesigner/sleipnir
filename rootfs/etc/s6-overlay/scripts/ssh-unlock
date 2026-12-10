@@ -2,6 +2,7 @@
 
 passphrases=${SLEIPNIR_SSH_PASSPHRASES:-/run/secrets/ssh}
 keys=/home/ubuntu/.ssh
+ttl=${SLEIPNIR_UNLOCK_TTL:-604800}
 
 export HOME=/home/ubuntu
 
@@ -28,15 +29,18 @@ for public in "${keys}"/*.pub ; do
     rm -f "${work}/passphrase" "${work}/asked"
     if s6-setuidgid ubuntu ssh-keygen -y -P '' -f "${key}" > /dev/null 2>&1 ; then
         : > "${work}/asked"
+        lifetime=
     elif [ -f "${passphrases}/${name}" ] ; then
         s6-setuidgid ubuntu sh -c 'tr -d "\n" > "$1"' sh "${work}/passphrase" < "${passphrases}/${name}"
+        # Like a preset GnuPG passphrase, an unlocked key leaves the agent after the unlock lifetime.
+        lifetime="-t ${ttl}"
     else
         echo "sleipnir: SSH key ${name} has a passphrase but ${passphrases}/${name} is missing, skipping it" >&2
         continue
     fi
 
     if SSH_ASKPASS=/etc/s6-overlay/scripts/ssh-askpass SSH_ASKPASS_REQUIRE=force SLEIPNIR_SSH_ASKPASS_DIR="${work}" \
-        s6-setuidgid ubuntu ssh-add -q "${key}" < /dev/null > /dev/null 2>&1 ; then
+        s6-setuidgid ubuntu ssh-add -q ${lifetime} "${key}" < /dev/null > /dev/null 2>&1 ; then
         echo "sleipnir: added SSH key ${name} to ssh-agent"
     else
         echo "sleipnir: could not add SSH key ${name}, wrong passphrase or unreadable key" >&2

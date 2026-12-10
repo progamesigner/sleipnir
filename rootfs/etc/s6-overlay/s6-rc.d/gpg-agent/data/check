@@ -1,0 +1,2 @@
+#!/bin/sh
+gpg-connect-agent --no-autostart /bye > /dev/null 2>&1

@@ -83,6 +83,17 @@ class SshUnlockTests(unittest.TestCase):
         for name in ("id_wrong", "id_nofile", "id_missing"):
             self.assertIn(name, result.stderr)
 
+    def test_unlocked_key_leaves_the_agent_after_the_lifetime(self):
+        self.start_agent()
+        self.key("id_plain")
+        self.key("id_locked", "right horse")
+        self.secret("id_locked", "right horse")
+        self.env["SLEIPNIR_UNLOCK_TTL"] = "2"
+        self.assertEqual(self.unlock().returncode, 0)
+        self.assertEqual(self.loaded(), {"id_plain", "id_locked"})
+        time.sleep(4)
+        self.assertEqual(self.loaded(), {"id_plain"})
+
     def test_deletes_every_passphrase_file(self):
         self.start_agent()
         self.key("id_locked", "right horse")

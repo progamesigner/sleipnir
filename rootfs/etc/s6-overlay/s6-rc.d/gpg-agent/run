@@ -1,0 +1,8 @@
+#!/command/with-contenv sh
+export HOME=/home/ubuntu
+
+# A dotfiles step or an SSH login may already have autostarted an agent without preset support.
+s6-setuidgid ubuntu gpgconf --kill gpg-agent
+# A preset passphrase is dropped max-cache-ttl seconds after it is set (gpg-agent default: 2 hours).
+exec s6-notifyoncheck -d -n 0 -w 1000 -c "s6-setuidgid ubuntu /etc/s6-overlay/s6-rc.d/gpg-agent/data/check" \
+    s6-setuidgid ubuntu gpg-agent --daemon --no-detach --allow-preset-passphrase --max-cache-ttl "${SLEIPNIR_UNLOCK_TTL:-604800}"

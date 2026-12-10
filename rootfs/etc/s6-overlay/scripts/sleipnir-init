@@ -52,7 +52,10 @@ for DIRECTORY in \
     /home/ubuntu/.local/state/rex \
     /home/ubuntu/.local/state/sleipnir \
     /home/ubuntu/.local/state/osewa \
-    /home/ubuntu/.ssh
+    /home/ubuntu/.ssh \
+    /run/user/1000 \
+    /run/user/1000/gnupg \
+    /run/user/1000/ssh
 do
     install -d -o ubuntu -g ubuntu -m 0700 ${DIRECTORY}
 done
