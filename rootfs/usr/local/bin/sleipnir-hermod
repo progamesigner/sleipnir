@@ -38,7 +38,6 @@ RESUME_FLAGS = {
                   '--approve-for-me', '--no-daemon'),
         value=('-c', '--config', '-m', '--model', '-p', '--profile', '-s', '--sandbox', '-a',
                '--ask-for-approval', '--add-dir', '--enable', '--disable', '--local-provider')),
-    'copilot': _rules(switches=('--allow-all-tools',), value=('--model',)),
     'agy': _rules(
         switches=('--dangerously-skip-permissions', '--disable-slash-commands', '--sandbox', '--remote-control'),
         value=('--agent', '--effort', '--log-file', '--mode', '--model', '--project', '--settings'),
@@ -84,7 +83,7 @@ def flat(groups):
     return [word for group in groups for word in group]
 
 
-AGENTS = {'claude', 'codex', 'copilot', 'agy', 'opencode'}
+AGENTS = {'claude', 'codex', 'agy', 'opencode'}
 SESSION_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$')
 # Agents that run no hook when a session resumes: `exec` reports their command before they start.
 WRAPPED = {'agy'}
@@ -100,16 +99,13 @@ def exits(agent, reason):
     """Whether a session end means the user left, so the terminal must not resume the agent."""
     if agent in {'claude', 'codex'} and reason in {'prompt_input_exit', 'logout'}:
         return True
-    if agent == 'codex':
-        return reason not in {'clear', 'compact'}
-    return agent == 'copilot' and reason == 'user_exit'
+    return agent == 'codex' and reason not in {'clear', 'compact'}
 
 
 def resume_argv(agent, session, args):
     if agent not in AGENTS or not SESSION_RE.fullmatch(session or ''):
         raise ValueError('invalid agent or session')
-    selectors = {'claude': '--resume', 'codex': 'resume', 'copilot': '--resume',
-                 'agy': '--conversation', 'opencode': '--session'}
+    selectors = {'claude': '--resume', 'codex': 'resume', 'agy': '--conversation', 'opencode': '--session'}
     result = [agent, selectors[agent], session, *flat(launch_flags(agent, args))]
     if agent == 'codex' and '--no-daemon' not in result:
         result.append('--no-daemon')
@@ -271,7 +267,7 @@ def hook_command(agent, event):
     return f'sleipnir-hermod hook {agent} {event}'
 
 
-def install_hooks(path, agent, events, grouped=True):
+def install_hooks(path, agent, events):
     config = json.loads(path.read_text()) if path.exists() else {}
     hooks = config.setdefault('hooks', {})
     if not isinstance(hooks, dict):
@@ -284,25 +280,17 @@ def install_hooks(path, agent, events, grouped=True):
         entries = hooks.setdefault(name, [])
         command = hook_command(agent, event)
         # Codex clamps SessionEnd hooks to 3 seconds; the hook only writes one inbox file.
-        if grouped:
-            found = [(group, h) for group in entries if isinstance(group, dict)
-                     for h in group.get('hooks', []) if isinstance(h, dict) and h.get('command') == command]
-            for group, h in found:
-                h['timeout'] = 3
-                if matcher:
-                    group['matcher'] = matcher
-            if not found:
-                group = {'hooks': [{'type': 'command', 'command': command, 'timeout': 3}]}
-                if matcher:
-                    group = {'matcher': matcher, **group}
-                entries.append(group)
-        else:
-            found = [h for h in entries if isinstance(h, dict) and h.get('bash') == command]
-            for h in found:
-                h['timeoutSec'] = 3
-            if not found:
-                entries.append({'type': 'command', 'bash': command, 'timeoutSec': 3})
-            config.setdefault('version', 1)
+        found = [(group, h) for group in entries if isinstance(group, dict)
+                 for h in group.get('hooks', []) if isinstance(h, dict) and h.get('command') == command]
+        for group, h in found:
+            h['timeout'] = 3
+            if matcher:
+                group['matcher'] = matcher
+        if not found:
+            group = {'hooks': [{'type': 'command', 'command': command, 'timeout': 3}]}
+            if matcher:
+                group = {'matcher': matcher, **group}
+            entries.append(group)
     atomic_json(path, config)
 
 
@@ -422,17 +410,17 @@ def install():
     codex_events = [('SessionStart', 'start', 'startup|resume|clear|compact|new')]
     if codex_supports_end():
         codex_events.append(('SessionEnd', 'end'))
-    targets = [(home / '.claude/settings.json', 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')], True),
-               (Path(os.environ.get('CODEX_HOME', str(home / '.codex'))) / 'hooks.json', 'codex', codex_events, True)]
-    if shutil.which('copilot'):
-        targets.append((home / '.copilot/hooks/sleipnir-hermod.json', 'copilot',
-                        [('sessionStart', 'start'), ('sessionEnd', 'end')], False))
+    targets = [(home / '.claude/settings.json', 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')]),
+               (Path(os.environ.get('CODEX_HOME', str(home / '.codex'))) / 'hooks.json', 'codex', codex_events)]
     errors = []
-    for path, agent, events, grouped in targets:
+    for path, agent, events in targets:
         try:
-            install_hooks(path, agent, events, grouped)
+            install_hooks(path, agent, events)
         except (OSError, ValueError, TypeError) as error:
             errors.append(f'{agent}: {error}')
+    # Copilot reports OSC 7577 itself; the old hook failed inside its sandbox.
+    with contextlib.suppress(FileNotFoundError):
+        (home / '.copilot/hooks/sleipnir-hermod.json').unlink()
     if shutil.which('agy'):
         try:
             install_agy_hooks(home / '.gemini/config/hooks.json')

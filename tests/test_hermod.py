@@ -105,6 +105,28 @@ class HermodTest(unittest.TestCase):
         self.assertEqual(hooks['SessionStart'][0]['matcher'], 'startup|resume|clear|compact|new')
         self.assertEqual(hooks['SessionEnd'][0]['hooks'][0]['command'], 'sleipnir-hermod hook codex end')
 
+    def test_install_leaves_copilot_to_its_own_resume_report(self):
+        # Copilot reports OSC 7577 itself; a Hermod hook fails inside its sandbox.
+        legacy = self.path / '.copilot/hooks/sleipnir-hermod.json'
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text('{"version": 1, "hooks": {}}')
+        other = legacy.parent / 'moshi-hooks.json'
+        other.write_text('{}')
+
+        def which(name):
+            return '/usr/bin/copilot' if name == 'copilot' else None
+
+        with patch.object(h.Path, 'home', return_value=self.path), \
+                patch.object(h.shutil, 'which', side_effect=which), \
+                patch.object(h, 'codex_supports_end', return_value=False), \
+                patch.dict(os.environ, {'CODEX_HOME': str(self.path / '.codex')}):
+            h.install()
+            h.install()
+
+        self.assertFalse(legacy.exists())
+        self.assertTrue(other.exists())
+        self.assertNotIn('copilot', h.AGENTS)
+
     def test_install_writes_v2_opencode_plugin(self):
         def which(name):
             return '/usr/bin/opencode' if name == 'opencode' else None
@@ -219,10 +241,10 @@ class HermodTest(unittest.TestCase):
         self.hook('codex', 'end', dict(self.event, reason='clear'), ['codex'])
         self.hook('claude', 'end', dict(self.event, reason='other'), ['claude'])
         self.assertEqual(self.frames(), [])
-        for agent, reason in (('codex', 'other'), ('claude', 'prompt_input_exit'), ('copilot', 'user_exit')):
+        for agent, reason in (('codex', 'other'), ('claude', 'prompt_input_exit')):
             self.hook(agent, 'end', dict(self.event, reason=reason), [agent])
             frames = self.frames()
-        self.assertEqual(len(frames), 3)
+        self.assertEqual(len(frames), 2)
         self.assertTrue(all(b':clear=1:' in frame for frame in frames))
 
     def test_exec_reports_resume_command_before_the_agent_starts(self):
