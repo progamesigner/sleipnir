@@ -33,12 +33,21 @@ Every service drops to `ubuntu` with `s6-setuidgid`. Only the s6 supervision tre
 
 `permissions-init` runs after `dotfiles-init` and re-tightens `~/.gnupg` and `~/.ssh` to `0700`, plus the files in them to owner-only. Both are PVC mounts, so they arrive as `0775` with the fsGroup setgid bit, and kubelet's fsGroup ownership change adds group write access to the files in them. GnuPG and OpenSSH both refuse a home directory anyone but the owner can reach, so without this step `gpg -k` warns about unsafe permissions and `ssh` rejects `~/.ssh/config`.
 
-`sleipnir-init` creates `/run/user/1000` and the `gnupg` and `ssh` directories in it, owned by `ubuntu` with mode `0700`. Both agents put their sockets there, on the container's memory-backed `/run`, so no socket sits on a PVC or outlives the container:
+GnuPG and OpenSSH get the same arrangement: one agent and one unlock service each, laid out side by side.
 
-- `gpg-agent` runs `gpg-agent --daemon --no-detach` as `ubuntu`. GnuPG has no option for its main socket path: it uses `/run/user/<uid>/gnupg` when `/run/user/<uid>` belongs to the user and only the user can reach it, and `GNUPGHOME` otherwise. That is why `sleipnir-init` creates the directory instead of the service naming a path, and the socket ends up at `/run/user/1000/gnupg/S.gpg-agent`. The service first kills any agent that `dotfiles-init` or an SSH login autostarted without preset support.
-- `ssh-agent` runs `ssh-agent -D` as `ubuntu` on `/run/user/1000/ssh/S.ssh-agent`, laid out like GnuPG's socket, and the image sets `SSH_AUTH_SOCK` to that path, so every service, terminal and agent finds it.
+| | GnuPG | OpenSSH |
+| --- | --- | --- |
+| Agent service | `gpg-agent` (`gpg-agent --daemon --no-detach`) | `ssh-agent` (`ssh-agent -D`) |
+| Socket | `/run/user/1000/gnupg/S.gpg-agent` | `/run/user/1000/ssh/S.ssh-agent` |
+| How clients find it | GnuPG's built-in rule | `IdentityAgent` in `/etc/ssh/ssh_config.d/60-sleipnir.conf` |
+| Private keys | `~/.gnupg/private-keys-v1.d` | `~/.ssh` (keys with a `.pub` file) |
+| Unlock service | `gpg-unlock` | `ssh-unlock` |
+| Passphrase files | `/run/secrets/gpg/<keygrip>` (`SLEIPNIR_GPG_PASSPHRASES`) | `/run/secrets/ssh/<key file name>` (`SLEIPNIR_SSH_PASSPHRASES`) |
+| Unlock lifetime | `SLEIPNIR_UNLOCK_TTL` | `SLEIPNIR_UNLOCK_TTL` |
 
-The two unlock services work the same way. Each passphrase file holds the passphrase of one key, so every key can have its own. A key without a passphrase needs no file. Each service deletes every passphrase file when it is done, and a missing, wrong or unmatched passphrase file only logs a warning: that key stays locked and the agent services still start. An unlocked key stays usable for `SLEIPNIR_UNLOCK_TTL` seconds (default 604800, seven days), or until the agent or the container stops. A key without a passphrase never expires. Mount `/run/secrets/gpg` and `/run/secrets/ssh` from a memory-backed `emptyDir` that an init container fills, so no passphrase sits on a volume the main container can read.
+Neither agent needs an environment variable. GnuPG has no option and no variable for its socket: it uses `/run/user/<uid>/gnupg` when `/run/user/<uid>` belongs to the user and only the user can reach it, and `GNUPGHOME` otherwise. OpenSSH follows the same rule through `IdentityAgent /run/user/%i/ssh/S.ssh-agent`, where `%i` is the user's uid, so `ssh` and `git` find the agent in every service, terminal and agent session. A `~/.ssh/config` entry still overrides it. Only `ssh-add` and `ssh-keygen -Y` ignore `ssh_config`; run them with `SSH_AUTH_SOCK=/run/user/1000/ssh/S.ssh-agent`.
+
+`sleipnir-init` creates `/run/user/1000` and the `gnupg` and `ssh` directories in it, owned by `ubuntu` with mode `0700`, on the container's memory-backed `/run`, so no socket sits on a PVC or outlives the container. `gpg-agent` first kills any agent that `dotfiles-init` or an SSH login autostarted without preset support, and `ssh-agent` first removes a socket left by an earlier run.
 
 `gpg-unlock` runs after `gpg-agent` and `permissions-init`, and only when passphrase files are present in `/run/secrets/gpg` (override with `SLEIPNIR_GPG_PASSPHRASES`). Each file is named after the keygrip of one key in `~/.gnupg/private-keys-v1.d` (`gpg -K --with-keygrip`). The service checks each passphrase against its key with `PASSWD --verify` and presets the ones that match. `gpg-agent` starts with `--allow-preset-passphrase` and `--max-cache-ttl` set to the unlock lifetime, because a preset passphrase is otherwise dropped two hours after it is set. When two keys share a passphrase, `gpg-agent` unlocks both with it, even if only one of them has a passphrase file.
 

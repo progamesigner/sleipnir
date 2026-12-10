@@ -1,4 +1,4 @@
 #!/bin/sh
 # Exit status 2 means the agent is unreachable; 0 and 1 mean it answers.
-ssh-add -l > /dev/null 2>&1
+SSH_AUTH_SOCK=/run/user/1000/ssh/S.ssh-agent ssh-add -l > /dev/null 2>&1
 [ $? -ne 2 ]

@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "rootfs/etc/s6-overlay/scripts"
 CHECK = ROOT / "rootfs/etc/s6-overlay/s6-rc.d/ssh-agent/data/check"
+SOCKET = "/run/user/1000/ssh/S.ssh-agent"
 
 
 class SshUnlockTests(unittest.TestCase):
@@ -33,7 +34,10 @@ class SshUnlockTests(unittest.TestCase):
         self.script.write_text((SCRIPTS / "ssh-unlock").read_text()
                                .replace("s6-setuidgid ubuntu ", "")
                                .replace("/home/ubuntu/.ssh", str(self.keys))
-                               .replace("/etc/s6-overlay/scripts/ssh-askpass", str(askpass)))
+                               .replace("/etc/s6-overlay/scripts/ssh-askpass", str(askpass))
+                               .replace(SOCKET, self.socket))
+        self.check = self.root / "check"
+        self.check.write_text(CHECK.read_text().replace(SOCKET, self.socket))
 
     def start_agent(self):
         agent = subprocess.Popen(["ssh-agent", "-D", "-a", self.socket], env=self.env,
@@ -116,10 +120,10 @@ class SshUnlockTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_check_reports_agent_readiness(self):
-        check = subprocess.run(["sh", str(CHECK)], env=self.env, capture_output=True)
+        check = subprocess.run(["sh", str(self.check)], env={"PATH": "/usr/bin:/bin"}, capture_output=True)
         self.assertNotEqual(check.returncode, 0)
         self.start_agent()
-        check = subprocess.run(["sh", str(CHECK)], env=self.env, capture_output=True)
+        check = subprocess.run(["sh", str(self.check)], env={"PATH": "/usr/bin:/bin"}, capture_output=True)
         self.assertEqual(check.returncode, 0, check.stderr)
 
 

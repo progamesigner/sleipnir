@@ -5,6 +5,7 @@ keys=/home/ubuntu/.ssh
 ttl=${SLEIPNIR_UNLOCK_TTL:-604800}
 
 export HOME=/home/ubuntu
+export SSH_AUTH_SOCK=/run/user/1000/ssh/S.ssh-agent
 
 work=$(s6-setuidgid ubuntu mktemp -d)
 trap 'rm -rf "${work}"; find "${passphrases}" -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null' EXIT

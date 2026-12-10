@@ -1,4 +1,7 @@
 #!/command/with-contenv sh
-rm -f "${SSH_AUTH_SOCK}"
+export HOME=/home/ubuntu
+
+# A socket left by an earlier run would make ssh-agent refuse to start.
+rm -f /run/user/1000/ssh/S.ssh-agent
 exec s6-notifyoncheck -d -n 0 -w 1000 -c "s6-setuidgid ubuntu /etc/s6-overlay/s6-rc.d/ssh-agent/data/check" \
-    s6-setuidgid ubuntu ssh-agent -D -a "${SSH_AUTH_SOCK}"
+    s6-setuidgid ubuntu ssh-agent -D -a /run/user/1000/ssh/S.ssh-agent
