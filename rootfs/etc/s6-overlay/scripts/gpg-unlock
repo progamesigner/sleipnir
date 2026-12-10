@@ -9,8 +9,12 @@ trap 'find "${passphrases}" -mindepth 1 -maxdepth 1 -type f -delete' EXIT
 
 export HOME=/home/ubuntu
 
-if ! s6-setuidgid ubuntu gpg-connect-agent --no-autostart /bye > /dev/null 2>&1 ; then
-    echo "sleipnir: gpg-agent is not running, GnuPG keys stay locked" >&2
+# A dotfiles step or an SSH login may already have started an agent without preset support.
+# gpg-agent forks even with --no-detach, so it runs here rather than as a longrun s6 would restart.
+# A preset passphrase is dropped max-cache-ttl seconds after it is set (gpg-agent default: 2 hours).
+s6-setuidgid ubuntu gpgconf --kill gpg-agent
+if ! s6-setuidgid ubuntu gpg-agent --daemon --allow-preset-passphrase --max-cache-ttl "${SLEIPNIR_UNLOCK_TTL:-604800}" > /dev/null ; then
+    echo "sleipnir: could not start gpg-agent, GnuPG keys stay locked" >&2
     exit 0
 fi
 

@@ -1,6 +1,8 @@
 from pathlib import Path
 import re
 import subprocess
+import tempfile
+import time
 import unittest
 
 
@@ -39,10 +41,24 @@ class AgentSocketTests(unittest.TestCase):
         self.assertLess(directories.index("/run/user/1000"), directories.index("/run/user/1000/gnupg"))
         self.assertLess(directories.index("/run/user/1000"), directories.index("/run/user/1000/ssh"))
 
+    def test_ssh_agent_stays_in_the_foreground_for_s6(self):
+        # A longrun whose command forks looks dead to s6, which then restarts it every second.
+        run = (S6 / "s6-rc.d/ssh-agent/run").read_text()
+        command = re.search(r"s6-setuidgid ubuntu (ssh-agent .*)$", run, re.M).group(1)
+        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+            agent = subprocess.Popen(command.replace("/run/user/1000/ssh", directory).split(),
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(2)
+                self.assertIsNone(agent.poll())
+            finally:
+                agent.terminate()
+                agent.wait(5)
+
     def test_both_agents_use_the_same_unlock_lifetime(self):
-        run = (S6 / "s6-rc.d/gpg-agent/run").read_text()
+        gpg = (S6 / "scripts/gpg-unlock").read_text()
         unlock = (S6 / "scripts/ssh-unlock").read_text()
-        self.assertIn('--max-cache-ttl "${SLEIPNIR_UNLOCK_TTL:-604800}"', run)
+        self.assertIn('--max-cache-ttl "${SLEIPNIR_UNLOCK_TTL:-604800}"', gpg)
         self.assertIn("ttl=${SLEIPNIR_UNLOCK_TTL:-604800}", unlock)
 
 
