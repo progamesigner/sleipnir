@@ -7,15 +7,52 @@ import sys
 
 session = os.environ.get('HC_SESSION', 'default')
 state = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state')))
-path = os.environ.get('HC_SOCKET', str(state / 'herdr-core' / session / (session + '.sock')))
+lock = state / 'herdr-core' / session / 'core.lock'
+
+
+def core_pid():
+    stat = lock.stat()
+    key = f'{os.major(stat.st_dev):02x}:{os.minor(stat.st_dev):02x}:{stat.st_ino}'
+    for line in Path('/proc/locks').read_text().splitlines():
+        fields = line.split()
+        if len(fields) > 5 and fields[5] == key and fields[1] == 'FLOCK':
+            return fields[4]
+    return None
+
+
+# Ask the kernel where the core listens: its socket path follows the environment the core started in
+def listening_paths(pid):
+    inodes = set()
+    for fd in Path(f'/proc/{pid}/fd').iterdir():
+        try:
+            target = os.readlink(fd)
+        except OSError:
+            continue
+        if target.startswith('socket:['):
+            inodes.add(target[8:-1])
+    for line in Path('/proc/net/unix').read_text().splitlines()[1:]:
+        fields = line.split()
+        # Flag 0x10000 (__SO_ACCEPTCON) marks a listening socket
+        if len(fields) > 7 and fields[6] in inodes and int(fields[3], 16) & 0x10000 \
+                and fields[7].startswith('/'):
+            yield fields[7]
+
+
+def answers(path):
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(2)
+            client.connect(path)
+            client.sendall(b'{"jsonrpc":"2.0","id":1,"method":"server.status","params":{}}\n')
+            with client.makefile('rb') as stream:
+                response = json.loads(stream.readline(65536))
+        return response.get('id') == 1 and 'result' in response
+    except (OSError, ValueError):
+        return False
+
+
 try:
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(2)
-        client.connect(path)
-        client.sendall(b'{"jsonrpc":"2.0","id":1,"method":"server.status","params":{}}\n')
-        with client.makefile('rb') as stream:
-            response = json.loads(stream.readline(65536))
-        if response.get('id') != 1 or 'result' not in response:
-            sys.exit(1)
-except (OSError, ValueError):
+    pid = core_pid()
+    sys.exit(0 if pid and any(answers(path) for path in listening_paths(pid)) else 1)
+except OSError:
     sys.exit(1)
