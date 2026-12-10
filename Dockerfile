@@ -370,6 +370,8 @@ RUN apt-get update \
         curl \
         git \
         gnupg \
+        iproute2 \
+        iptables \
         jq \
         less \
         libargon2-1 \
@@ -382,6 +384,7 @@ RUN apt-get update \
         procps \
         python3 \
         ripgrep \
+        slirp4netns \
         sudo \
         tar \
         unzip \
