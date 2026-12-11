@@ -60,6 +60,9 @@ do
     install -d -o ubuntu -g ubuntu -m 0700 ${DIRECTORY}
 done
 
+# Only tailscale-up reads TS_AUTHKEY, as root through with-contenv; keep it from ubuntu and agent sandboxes.
+if [ -f /run/s6/basedir/env/TS_AUTHKEY ]; then chmod 0600 /run/s6/basedir/env/TS_AUTHKEY; fi
+
 [ -e /home/ubuntu/.claude/.claude.json ] || install -o ubuntu -g ubuntu -m 0644 /dev/null /home/ubuntu/.claude/.claude.json
 ln -sf /home/ubuntu/.claude/.claude.json /home/ubuntu/.claude.json
 chown -h ubuntu:ubuntu /home/ubuntu/.claude.json
