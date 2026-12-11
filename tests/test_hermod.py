@@ -237,6 +237,22 @@ class HermodTest(unittest.TestCase):
         self.assertTrue(self.signed_with(frame, 'tok-launcher'))
         self.assertEqual(self.argv(frame), ['sleipnir-hermod', 'exec', 'agy', '--conversation', 'session-123', '--mode', 'auto'])
 
+    def test_hook_reports_for_a_launcher_started_through_the_agy_link(self):
+        # A plain `agy` runs the launcher as `python3 /usr/local/bin/agy`, with no `sleipnir-hermod exec`.
+        link = self.path / 'agy'
+        link.symlink_to(SCRIPT)
+        procs = {4242: ({}, ['agy'], 4241),
+                 4241: ({'OSC7577_TOKEN': 'tok-launcher'}, ['python3', str(link), '--mode', 'auto'], 4240)}
+        self.assertTrue(self.hook('agy', 'start', self.event, ['agy', '--mode', 'auto'], procs=procs))
+        frame, = self.frames()
+        self.assertTrue(frame.startswith(b'\x1b]7577;pid=4241:'))
+        self.assertTrue(self.signed_with(frame, 'tok-launcher'))
+        # Another program named agy that is not this launcher is not trusted with the token.
+        (self.path / 'other').mkdir()
+        (self.path / 'other/agy').write_text('')
+        procs[4241] = ({'OSC7577_TOKEN': 'tok-other'}, ['python3', str(self.path / 'other/agy')], 4240)
+        self.assertFalse(self.hook('agy', 'start', self.event, ['agy'], procs=procs))
+
     def test_hook_reports_nothing_without_token_or_when_disabled(self):
         # The hook's own token is ignored, and a parent that is not a Hermod launcher is not trusted.
         procs = {4242: ({}, ['claude'], 4241), 4241: ({'OSC7577_TOKEN': 'tok-shell'}, ['zsh'], 1)}

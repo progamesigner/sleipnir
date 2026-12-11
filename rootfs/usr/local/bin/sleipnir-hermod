@@ -161,7 +161,11 @@ def parent_pid(pid):
 
 def is_launcher(pid):
     args = proc_args(pid)
-    return any(Path(arg).name == 'sleipnir-hermod' for arg in args[:2]) and 'exec' in args[1:3]
+    if any(Path(arg).name == 'sleipnir-hermod' for arg in args[:2]) and 'exec' in args[1:3]:
+        return True
+    # A plain `agy` starts the launcher through its link, as `python3 /usr/local/bin/agy`.
+    script = os.path.realpath(__file__)
+    return any(Path(arg).name in WRAPPED and os.path.realpath(arg) == script for arg in args[:2])
 
 
 def token_holder(pid):
