@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -29,10 +30,15 @@ class HermodTest(unittest.TestCase):
         self.written = b''
         self.event = dict(session_id='session-123', cwd=str(self.cwd))
 
-    def hook(self, agent, event, value, argv, env=None):
-        environ = {'SLEIPNIR_ENABLE_HERMOD': '1', 'OSC7577_TOKEN': 'tok-abc', **(env or {})}
+    def hook(self, agent, event, value, argv, env=None, procs=None):
+        # The hook's own environment never supplies the token; only the agent's /proc entries do.
+        environ = {'SLEIPNIR_ENABLE_HERMOD': '1', 'OSC7577_TOKEN': 'tok-hook', **(env or {})}
+        procs = {4242: ({'OSC7577_TOKEN': 'tok-abc'}, argv, 4241), **(procs or {})}
         with patch.dict(os.environ, environ), \
                 patch.object(h, 'agent_process', return_value=(4242, argv)), \
+                patch.object(h, 'process_env', side_effect=lambda pid: procs.get(pid, ({}, [], 1))[0]), \
+                patch.object(h, 'proc_args', side_effect=lambda pid: procs.get(pid, ({}, [], 1))[1]), \
+                patch.object(h, 'parent_pid', side_effect=lambda pid: procs.get(pid, ({}, [], 1))[2]), \
                 patch.object(h, 'process_tty', return_value=str(self.tty)):
             return h.handle_hook(agent, event, json.dumps(value))
 
@@ -41,6 +47,10 @@ class HermodTest(unittest.TestCase):
         self.written += self.tty.read_bytes()
         self.tty.write_bytes(b'')
         return [frame for frame in self.written.split(b'\x07') if frame]
+
+    def signed_with(self, frame, token):
+        body, mac = frame[len(b'\x1b]7577;'):].rsplit(b':mac=', 1)
+        return hashlib.sha256(body + b':' + token.encode()).hexdigest().encode() == mac
 
     def argv(self, frame):
         field = next(part for part in frame.split(b':') if part.startswith(b'argv='))
@@ -214,15 +224,23 @@ class HermodTest(unittest.TestCase):
         self.assertTrue(self.hook('claude', 'start', self.event, ['claude', '--model', 'haiku', 'prompt']))
         frame, = self.frames()
         self.assertTrue(frame.startswith(b'\x1b]7577;pid=4242:'))
+        self.assertTrue(self.signed_with(frame, 'tok-abc'))
         self.assertEqual(self.argv(frame), ['claude', '--resume', 'session-123', '--model', 'haiku'])
 
+    def test_hook_reports_for_the_launcher_that_holds_the_token(self):
+        # agy runs without the token; its `sleipnir-hermod exec` parent keeps it and is what herdr-core resumes.
+        procs = {4242: ({}, ['agy'], 4241),
+                 4241: ({'OSC7577_TOKEN': 'tok-launcher'}, ['python3', '/usr/local/bin/sleipnir-hermod', 'exec', 'agy'], 4240)}
+        self.assertTrue(self.hook('agy', 'start', self.event, ['agy', '--mode', 'auto'], procs=procs))
+        frame, = self.frames()
+        self.assertTrue(frame.startswith(b'\x1b]7577;pid=4241:'))
+        self.assertTrue(self.signed_with(frame, 'tok-launcher'))
+        self.assertEqual(self.argv(frame), ['sleipnir-hermod', 'exec', 'agy', '--conversation', 'session-123', '--mode', 'auto'])
+
     def test_hook_reports_nothing_without_token_or_when_disabled(self):
-        env = {key: value for key, value in os.environ.items() if key != 'OSC7577_TOKEN'}
-        with patch.dict(os.environ, env, clear=True), \
-                patch.object(h, 'agent_process', return_value=(4242, ['claude'])), \
-                patch.object(h, 'process_env', return_value={}):
-            os.environ['SLEIPNIR_ENABLE_HERMOD'] = '1'
-            self.assertFalse(h.handle_hook('claude', 'start', json.dumps(self.event)))
+        # The hook's own token is ignored, and a parent that is not a Hermod launcher is not trusted.
+        procs = {4242: ({}, ['claude'], 4241), 4241: ({'OSC7577_TOKEN': 'tok-shell'}, ['zsh'], 1)}
+        self.assertFalse(self.hook('claude', 'start', self.event, ['claude'], procs=procs))
         self.assertFalse(self.hook('claude', 'start', self.event, ['claude'], {'SLEIPNIR_ENABLE_HERMOD': '0'}))
         self.assertFalse(self.hook('claude', 'start', self.event, ['claude'], {'SLEIPNIR_HERMOD_NO_RECOVERY': '1'}))
         self.assertEqual(self.frames(), [])
@@ -252,22 +270,53 @@ class HermodTest(unittest.TestCase):
         # its first prompt must already be recoverable.
         argv = ['agy', '--conversation', 'session-123', '--mode', 'auto']
         with patch.dict(os.environ, {'SLEIPNIR_ENABLE_HERMOD': '1', 'OSC7577_TOKEN': 'tok-abc'}), \
+                patch.object(h, 'process_env', return_value={'OSC7577_TOKEN': 'tok-abc'}), \
                 patch.object(h, 'process_tty', return_value=str(self.tty)), \
-                patch.object(h.os, 'execvp') as execvp:
-            h.exec_agent(argv)
+                patch.object(h, 'find_agent', return_value='/opt/agy'), \
+                patch.object(h, 'supervise', return_value=0) as supervise:
+            self.assertEqual(h.exec_agent(argv), 0)
         frame, = self.frames()
         self.assertTrue(frame.startswith(f'\x1b]7577;pid={os.getpid()}:'.encode()))
         self.assertEqual(self.argv(frame), ['sleipnir-hermod', 'exec', *argv])
-        execvp.assert_called_once_with('agy', argv)
+        path, child_argv, env = supervise.call_args.args
+        self.assertEqual((path, child_argv), ('/opt/agy', argv))
+        self.assertNotIn('OSC7577_TOKEN', env)
 
-    def test_exec_starts_the_agent_without_reporting_when_disabled(self):
+    def test_exec_starts_the_agent_without_the_token_when_disabled(self):
         argv = ['agy', '--conversation', 'session-123']
         with patch.dict(os.environ, {'SLEIPNIR_ENABLE_HERMOD': '0', 'OSC7577_TOKEN': 'tok-abc'}), \
                 patch.object(h, 'process_tty', return_value=str(self.tty)), \
-                patch.object(h.os, 'execvp') as execvp:
+                patch.object(h, 'find_agent', return_value='/opt/agy'), \
+                patch.object(h.os, 'execve') as execve:
             h.exec_agent(argv)
         self.assertEqual(self.frames(), [])
-        execvp.assert_called_once_with('agy', argv)
+        path, child_argv, env = execve.call_args.args
+        self.assertEqual((path, child_argv), ('/opt/agy', argv))
+        self.assertNotIn('OSC7577_TOKEN', env)
+
+    def test_exec_keeps_the_token_from_the_agent_and_its_exit_status(self):
+        agent = self.path / 'agy'
+        agent.write_text('#!/bin/sh\necho "token=${OSC7577_TOKEN:-unset} parent=$PPID"\nexit 3\n')
+        agent.chmod(0o755)
+        process = subprocess.Popen([sys.executable, str(SCRIPT), 'exec', 'agy'], stdout=subprocess.PIPE, text=True,
+                                   env=dict(os.environ, SLEIPNIR_ENABLE_HERMOD='1', OSC7577_TOKEN='tok-abc',
+                                            PATH=f'{self.path}:{os.environ["PATH"]}'))
+        out, _ = process.communicate(timeout=20)
+        self.assertEqual(process.returncode, 3)
+        # The launcher stays as the agent's parent, so the token stays in its /proc environ for hooks.
+        self.assertEqual(out.split(), ['token=unset', f'parent={process.pid}'])
+
+    def test_agy_link_starts_the_real_agy_further_along_path(self):
+        links, real = self.path / 'links', self.path / 'real'
+        links.mkdir()
+        real.mkdir()
+        (links / 'agy').symlink_to(SCRIPT)
+        (real / 'agy').write_text('#!/bin/sh\nprintf "%s\\n" "$0" "$@"\n')
+        (real / 'agy').chmod(0o755)
+        result = subprocess.run([str(links / 'agy'), '--mode', 'auto'], capture_output=True, text=True,
+                                env=dict(os.environ, SLEIPNIR_ENABLE_HERMOD='0', PATH=f'{links}:{real}:{os.environ["PATH"]}'))
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(result.stdout.split(), [str(real / 'agy'), '--mode', 'auto'])
 
     def test_exec_command_line_keeps_agent_flags(self):
         agent = self.path / 'agy'

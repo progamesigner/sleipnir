@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -150,6 +151,37 @@ def process_env(pid):
     return result
 
 
+def parent_pid(pid):
+    try:
+        stat = Path(f'/proc/{pid}/stat').read_text()
+        return int(stat[stat.rindex(')') + 2:].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def is_launcher(pid):
+    args = proc_args(pid)
+    return any(Path(arg).name == 'sleipnir-hermod' for arg in args[:2]) and 'exec' in args[1:3]
+
+
+def token_holder(pid):
+    """The process that holds the terminal's OSC 7577 token for an agent, and the token.
+
+    The token is read only from /proc: from the agent itself, or from the `sleipnir-hermod exec`
+    launcher that started it without the token. Agent sandboxes run in their own PID namespace,
+    so nothing sandboxed can read either environment.
+    """
+    token = process_env(pid).get('OSC7577_TOKEN')
+    if token:
+        return pid, token
+    parent = parent_pid(pid)
+    if parent and parent > 1 and is_launcher(parent):
+        token = process_env(parent).get('OSC7577_TOKEN')
+        if token:
+            return parent, token
+    return None, None
+
+
 def process_tty(pid):
     fallback = None
     for fd in ('0', '1', '2'):
@@ -187,7 +219,7 @@ def osc7577_frame(pid, token, argv=None, cwd=None, clear=False, timestamp=None):
 def emit_osc7577(pid, argv=None, cwd=None, clear=False):
     if not pid:
         return False
-    token = os.environ.get('OSC7577_TOKEN') or process_env(pid).get('OSC7577_TOKEN')
+    pid, token = token_holder(pid)
     if not token:
         return False
     tty = process_tty(pid)
@@ -235,12 +267,55 @@ def handle_hook(agent, event, raw):
     return exits(agent, value['reason']) and emit_osc7577(pid, clear=True)
 
 
+def find_agent(name):
+    """The first `name` on PATH that is not this script, so a link named after the agent can start it."""
+    self = os.path.realpath(__file__)
+    for directory in os.environ.get('PATH', '').split(os.pathsep):
+        candidate = os.path.join(directory or '.', name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and os.path.realpath(candidate) != self:
+            return candidate
+    raise SystemExit(f'sleipnir-hermod: {name} is not installed')
+
+
+def supervise(path, argv, env):
+    """Runs the agent as a child and exits as it did, so this launcher keeps the token for its hooks."""
+    child = os.fork()
+    if child == 0:
+        try:
+            os.execve(path, argv, env)
+        finally:
+            os._exit(127)
+    # The terminal's keys reach the whole process group; the agent decides what they mean.
+    for sig in (signal.SIGINT, signal.SIGQUIT):
+        signal.signal(sig, signal.SIG_IGN)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda number, _frame: os.kill(child, number))
+    while True:
+        try:
+            _, status = os.waitpid(child, 0)
+            break
+        except ChildProcessError:
+            return 1
+        except InterruptedError:
+            continue
+    if os.WIFSIGNALED(status):
+        number = os.WTERMSIG(status)
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
+    return os.waitstatus_to_exitcode(status)
+
+
 def exec_agent(argv):
-    if enabled():
-        # exec keeps this PID, so the record stays valid for the agent until it reports its own.
-        with contextlib.suppress(Exception):
-            emit_osc7577(os.getpid(), argv=['sleipnir-hermod', 'exec', *argv], cwd=os.getcwd())
-    os.execvp(argv[0], argv)
+    """Starts an agent whose sandbox would hand the terminal's OSC 7577 token to the commands it runs."""
+    path = find_agent(argv[0])
+    env = {key: value for key, value in os.environ.items() if key != 'OSC7577_TOKEN'}
+    if not enabled() or not os.environ.get('OSC7577_TOKEN'):
+        os.execve(path, argv, env)
+        return 127
+    # This PID holds the token and is what herdr-core resumes, so report before the agent starts.
+    with contextlib.suppress(Exception):
+        emit_osc7577(os.getpid(), argv=['sleipnir-hermod', 'exec', *argv], cwd=os.getcwd())
+    return supervise(path, argv, env)
 
 
 def atomic_json(path, value):
@@ -435,6 +510,10 @@ def install():
 
 
 def main():
+    # /usr/local/bin/agy links here, so `agy` always starts through the launcher.
+    name = Path(sys.argv[0]).name
+    if name in WRAPPED:
+        return exec_agent([name, *sys.argv[1:]])
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('install')
@@ -450,7 +529,7 @@ def main():
             handle_hook(args.agent, args.event, sys.stdin.read(1024 * 1024))
         return 0
     if args.command == 'exec':
-        exec_agent([args.agent, *args.args])
+        return exec_agent([args.agent, *args.args])
     install()
     return 0
 
