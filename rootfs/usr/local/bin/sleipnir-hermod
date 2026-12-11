@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import shutil
 import signal
-import subprocess
 import sys
 import tempfile
 import time
@@ -34,11 +33,6 @@ RESUME_FLAGS = {
                '--autocompact', '--plugin-dir'),
         values=('--add-dir', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools',
                 '--mcp-config', '--tools', '--betas')),
-    'codex': _rules(
-        switches=('--oss', '--search', '--dangerously-bypass-approvals-and-sandbox', '--no-alt-screen',
-                  '--approve-for-me', '--no-daemon'),
-        value=('-c', '--config', '-m', '--model', '-p', '--profile', '-s', '--sandbox', '-a',
-               '--ask-for-approval', '--add-dir', '--enable', '--disable', '--local-provider')),
     'agy': _rules(
         switches=('--dangerously-skip-permissions', '--disable-slash-commands', '--sandbox', '--remote-control'),
         value=('--agent', '--effort', '--log-file', '--mode', '--model', '--project', '--settings'),
@@ -84,7 +78,7 @@ def flat(groups):
     return [word for group in groups for word in group]
 
 
-AGENTS = {'claude', 'codex', 'agy', 'opencode'}
+AGENTS = {'claude', 'agy', 'opencode'}
 SESSION_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$')
 # Agents that run no hook when a session resumes: `exec` reports their command before they start.
 WRAPPED = {'agy'}
@@ -98,18 +92,14 @@ def enabled():
 
 def exits(agent, reason):
     """Whether a session end means the user left, so the terminal must not resume the agent."""
-    if agent in {'claude', 'codex'} and reason in {'prompt_input_exit', 'logout'}:
-        return True
-    return agent == 'codex' and reason not in {'clear', 'compact'}
+    return agent == 'claude' and reason in {'prompt_input_exit', 'logout'}
 
 
 def resume_argv(agent, session, args):
     if agent not in AGENTS or not SESSION_RE.fullmatch(session or ''):
         raise ValueError('invalid agent or session')
-    selectors = {'claude': '--resume', 'codex': 'resume', 'agy': '--conversation', 'opencode': '--session'}
+    selectors = {'claude': '--resume', 'agy': '--conversation', 'opencode': '--session'}
     result = [agent, selectors[agent], session, *flat(launch_flags(agent, args))]
-    if agent == 'codex' and '--no-daemon' not in result:
-        result.append('--no-daemon')
     return ['sleipnir-hermod', 'exec', *result] if agent in WRAPPED else result
 
 
@@ -251,8 +241,6 @@ def read_hook(agent, raw):
         return None
     session = (data.get('session_id') or data.get('sessionId') or
                data.get('conversation_id') or data.get('conversationId'))
-    if agent == 'codex' and os.environ.get('CODEX_THREAD_ID') not in (None, '', session):
-        return None
     if not SESSION_RE.fullmatch(session or ''):
         return None
     return {'session_id': session, 'reason': data.get('reason'),
@@ -354,22 +342,15 @@ def install_hooks(path, agent, events):
     for name, entries in hooks.items():
         if not isinstance(entries, list):
             raise ValueError(f'{name} must be an array')
-    for name, event, *rest in events:
-        matcher = rest[0] if rest else None
+    for name, event in events:
         entries = hooks.setdefault(name, [])
         command = hook_command(agent, event)
-        # Codex clamps SessionEnd hooks to 3 seconds; the hook only writes one inbox file.
         found = [(group, h) for group in entries if isinstance(group, dict)
                  for h in group.get('hooks', []) if isinstance(h, dict) and h.get('command') == command]
-        for group, h in found:
+        for _, h in found:
             h['timeout'] = 3
-            if matcher:
-                group['matcher'] = matcher
         if not found:
-            group = {'hooks': [{'type': 'command', 'command': command, 'timeout': 3}]}
-            if matcher:
-                group = {'matcher': matcher, **group}
-            entries.append(group)
+            entries.append({'hooks': [{'type': 'command', 'command': command, 'timeout': 3}]})
     atomic_json(path, config)
 
 
@@ -411,20 +392,35 @@ def install_agy_hooks(path):
     atomic_json(path, config)
 
 
-def codex_supports_end():
-    if not shutil.which('codex'):
-        return False
-    try:
-        with tempfile.TemporaryDirectory(prefix='hermod-codex-') as directory:
-            result = subprocess.run(['codex', 'app-server', 'generate-json-schema', '--out', directory],
-                                    capture_output=True, timeout=20)
-            if result.returncode:
-                return False
-            path = Path(directory) / 'v2/HookStartedNotification.json'
-            schema = json.loads(path.read_text())
-            return 'sessionEnd' in schema['definitions']['HookEventName']['enum']
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        return False
+def remove_hooks(path, agent):
+    """Drop this script's hooks for an agent that now reports OSC 7577 itself."""
+    if not path.exists():
+        return
+    config = json.loads(path.read_text())
+    hooks = config.get('hooks') if isinstance(config, dict) else None
+    if not isinstance(hooks, dict):
+        return
+    prefix = f'sleipnir-hermod hook {agent} '
+    changed = False
+    for name, entries in list(hooks.items()):
+        if not isinstance(entries, list):
+            continue
+        kept = []
+        for group in entries:
+            inner = group.get('hooks') if isinstance(group, dict) else None
+            if not isinstance(inner, list):
+                kept.append(group)
+                continue
+            rest = [h for h in inner if not (isinstance(h, dict) and str(h.get('command', '')).startswith(prefix))]
+            changed |= len(rest) != len(inner)
+            if rest:
+                kept.append({**group, 'hooks': rest})
+        if kept:
+            hooks[name] = kept
+        else:
+            del hooks[name]
+    if changed:
+        atomic_json(path, config)
 
 
 def opencode_plugin_source():
@@ -485,18 +481,16 @@ export default Plugin.define({
 
 def install():
     home = Path.home()
-    # Without a matcher Codex does not run SessionStart hooks when a session is resumed.
-    codex_events = [('SessionStart', 'start', 'startup|resume|clear|compact|new')]
-    if codex_supports_end():
-        codex_events.append(('SessionEnd', 'end'))
-    targets = [(home / '.claude/settings.json', 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')]),
-               (Path(os.environ.get('CODEX_HOME', str(home / '.codex'))) / 'hooks.json', 'codex', codex_events)]
     errors = []
-    for path, agent, events in targets:
-        try:
-            install_hooks(path, agent, events)
-        except (OSError, ValueError, TypeError) as error:
-            errors.append(f'{agent}: {error}')
+    try:
+        install_hooks(home / '.claude/settings.json', 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')])
+    except (OSError, ValueError, TypeError) as error:
+        errors.append(f'claude: {error}')
+    # Codex 0.176 and later report OSC 7577 themselves, so the old hooks would report twice.
+    try:
+        remove_hooks(Path(os.environ.get('CODEX_HOME', str(home / '.codex'))) / 'hooks.json', 'codex')
+    except (OSError, ValueError, TypeError) as error:
+        errors.append(f'codex: {error}')
     # Copilot reports OSC 7577 itself; the old hook failed inside its sandbox.
     with contextlib.suppress(FileNotFoundError):
         (home / '.copilot/hooks/sleipnir-hermod.json').unlink()

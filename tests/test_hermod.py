@@ -61,9 +61,9 @@ class HermodTest(unittest.TestCase):
         path.write_text(json.dumps({'hooks': {'SessionStart': [
             {'matcher': 'startup', 'hooks': [{'type': 'command', 'command': 'user-first'}]},
             {'hooks': [{'command': 'user-second'}]}]}}))
-        h.install_hooks(path, 'codex', [('SessionStart', 'start'), ('SessionEnd', 'end')])
+        h.install_hooks(path, 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')])
         first = path.read_text()
-        h.install_hooks(path, 'codex', [('SessionStart', 'start'), ('SessionEnd', 'end')])
+        h.install_hooks(path, 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')])
         self.assertEqual(path.read_text(), first)
         hooks = json.loads(first)['hooks']
         self.assertEqual(hooks['SessionStart'][0]['hooks'][0]['command'], 'user-first')
@@ -78,8 +78,8 @@ class HermodTest(unittest.TestCase):
     def test_install_sets_three_second_hook_timeouts(self):
         path = self.path / 'hooks.json'
         path.write_text(json.dumps({'hooks': {'SessionEnd': [{'hooks': [
-            {'type': 'command', 'command': 'sleipnir-hermod hook codex end', 'timeout': 10}]}]}}))
-        h.install_hooks(path, 'codex', [('SessionStart', 'start'), ('SessionEnd', 'end')])
+            {'type': 'command', 'command': 'sleipnir-hermod hook claude end', 'timeout': 10}]}]}}))
+        h.install_hooks(path, 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')])
         hooks = json.loads(path.read_text())['hooks']
         self.assertEqual(len(hooks['SessionEnd']), 1)
         self.assertEqual([hook['timeout'] for name in ('SessionStart', 'SessionEnd')
@@ -90,30 +90,25 @@ class HermodTest(unittest.TestCase):
                 '--verbose=yes', '--settings=s.json', '--', '--model', 'later']
         self.assertEqual(h.launch_flags('claude', args),
                          [['--model', 'opus'], ['--add-dir', 'a', 'b'], ['--verbose'], ['--settings=s.json']])
-        self.assertEqual(h.launch_flags('codex', ['-m', 'gpt', 'resume', 'id', '--no-daemon']),
-                         [['-m', 'gpt'], ['--no-daemon']])
         self.assertEqual(h.launch_flags('claude', ['--model']), [])
 
-    def test_codex_session_start_hook_matches_resume(self):
-        path = self.path / 'codex-hooks.json'
-        path.write_text(json.dumps({'hooks': {'SessionStart': [{'hooks': [
-            {'type': 'command', 'command': 'sleipnir-hermod hook codex start', 'timeout': 3}]}]}}))
-        h.install_hooks(path, 'codex', [('SessionStart', 'start', 'startup|resume|clear|compact|new'), ('SessionEnd', 'end')])
-        hooks = json.loads(path.read_text())['hooks']
-        self.assertEqual(len(hooks['SessionStart']), 1)
-        self.assertEqual(hooks['SessionStart'][0]['matcher'], 'startup|resume|clear|compact|new')
-        self.assertNotIn('matcher', hooks['SessionEnd'][0])
-
-    def test_install_codex_matcher_includes_new(self):
+    def test_install_removes_old_codex_hooks(self):
+        # Codex reports OSC 7577 itself from 0.176, so Hermod's hooks would report twice.
         codex_home = self.path / '.codex'
+        codex_home.mkdir()
+        (codex_home / 'hooks.json').write_text(json.dumps({'hooks': {
+            'SessionStart': [
+                {'hooks': [{'type': 'command', 'command': 'user-start'}]},
+                {'matcher': 'startup|resume|clear|compact|new',
+                 'hooks': [{'type': 'command', 'command': 'sleipnir-hermod hook codex start', 'timeout': 3}]}],
+            'SessionEnd': [{'hooks': [{'type': 'command', 'command': 'sleipnir-hermod hook codex end'}]}]}}))
         with patch.object(h.Path, 'home', return_value=self.path), \
                 patch.object(h.shutil, 'which', return_value=None), \
-                patch.object(h, 'codex_supports_end', return_value=True), \
                 patch.dict(os.environ, {'CODEX_HOME': str(codex_home)}):
             h.install()
         hooks = json.loads((codex_home / 'hooks.json').read_text())['hooks']
-        self.assertEqual(hooks['SessionStart'][0]['matcher'], 'startup|resume|clear|compact|new')
-        self.assertEqual(hooks['SessionEnd'][0]['hooks'][0]['command'], 'sleipnir-hermod hook codex end')
+        self.assertEqual(hooks, {'SessionStart': [{'hooks': [{'type': 'command', 'command': 'user-start'}]}]})
+        self.assertNotIn('codex', h.AGENTS)
 
     def test_install_leaves_copilot_to_its_own_resume_report(self):
         # Copilot reports OSC 7577 itself; a Hermod hook fails inside its sandbox.
@@ -128,7 +123,6 @@ class HermodTest(unittest.TestCase):
 
         with patch.object(h.Path, 'home', return_value=self.path), \
                 patch.object(h.shutil, 'which', side_effect=which), \
-                patch.object(h, 'codex_supports_end', return_value=False), \
                 patch.dict(os.environ, {'CODEX_HOME': str(self.path / '.codex')}):
             h.install()
             h.install()
@@ -143,7 +137,6 @@ class HermodTest(unittest.TestCase):
 
         with patch.object(h.Path, 'home', return_value=self.path), \
                 patch.object(h.shutil, 'which', side_effect=which), \
-                patch.object(h, 'codex_supports_end', return_value=False), \
                 patch.dict(os.environ, {'CODEX_HOME': str(self.path / '.codex')}):
             h.install()
 
@@ -171,7 +164,6 @@ class HermodTest(unittest.TestCase):
 
         with patch.object(h.Path, 'home', return_value=self.path), \
                 patch.object(h.shutil, 'which', side_effect=which), \
-                patch.object(h, 'codex_supports_end', return_value=False), \
                 patch.dict(os.environ, {'CODEX_HOME': str(self.path / '.codex')}):
             h.install()
             first = hooks_path.read_text()
@@ -213,8 +205,8 @@ class HermodTest(unittest.TestCase):
         self.assertIn('--session', plugin)
 
     def test_resume_argv(self):
-        argv = h.resume_argv('codex', 'session-123', ['-m', 'model', '--resume', 'other', 'prompt'])
-        self.assertEqual(argv, ['codex', 'resume', 'session-123', '-m', 'model', '--no-daemon'])
+        argv = h.resume_argv('claude', 'session-123', ['--model', 'opus', '--resume', 'other', 'prompt'])
+        self.assertEqual(argv, ['claude', '--resume', 'session-123', '--model', 'opus'])
         self.assertEqual(h.resume_argv('agy', 'session-123', ['--mode', 'auto', 'prompt']),
                          ['sleipnir-hermod', 'exec', 'agy', '--conversation', 'session-123', '--mode', 'auto'])
         with self.assertRaises(ValueError):
@@ -263,7 +255,6 @@ class HermodTest(unittest.TestCase):
 
     def test_subagent_and_invalid_input_report_nothing(self):
         self.assertFalse(self.hook('claude', 'start', dict(self.event, agent_id='child'), ['claude']))
-        self.assertFalse(self.hook('codex', 'start', self.event, ['codex'], {'CODEX_THREAD_ID': 'parent-session'}))
         self.assertFalse(self.hook('claude', 'start', dict(self.event, session_id="';rm -rf"), ['claude']))
         self.assertEqual(self.frames(), [])
         result = subprocess.run(['python3', str(SCRIPT), 'hook', 'claude', 'start'],
@@ -272,11 +263,10 @@ class HermodTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
 
     def test_end_hook_clears_only_on_exit(self):
-        self.hook('codex', 'end', dict(self.event, reason='clear'), ['codex'])
         self.hook('claude', 'end', dict(self.event, reason='other'), ['claude'])
         self.assertEqual(self.frames(), [])
-        for agent, reason in (('codex', 'other'), ('claude', 'prompt_input_exit')):
-            self.hook(agent, 'end', dict(self.event, reason=reason), [agent])
+        for reason in ('prompt_input_exit', 'logout'):
+            self.hook('claude', 'end', dict(self.event, reason=reason), ['claude'])
             frames = self.frames()
         self.assertEqual(len(frames), 2)
         self.assertTrue(all(b':clear=1:' in frame for frame in frames))
