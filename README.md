@@ -315,7 +315,7 @@ Nothing is logged in yet, and that is fine: Herdr and Moshi come up on their own
 
 ## Building
 
-`versions` contains build selections as plain `KEY=VALUE` entries, without quotes, comments, or shell expressions. The publish workflow passes the file contents directly to the build action. Dockerfile defaults use `latest`, `main`, or `none` where supported; `none` on a direct-download stage is an unset marker and does not produce a complete image. Python source verification uses the cosign version default provided by the pinned devcontainers installer. Published builds use the selections in `versions`, including a fixed VS Code commit. Agent selectors remain `latest`, and the publish workflow rebuilds their stages without cache.
+`versions` contains build selections as plain `KEY=VALUE` entries, without quotes, comments, or shell expressions. The publish workflow passes the file contents directly to the build action. Dockerfile defaults use `latest`, `main`, or `none` where supported; `none` on a direct-download stage is an unset marker and does not produce a complete image. Python source verification uses the cosign version default provided by the pinned devcontainers installer. Published builds use the selections in `versions`, including a fixed VS Code commit. Agent selectors remain `latest`. The publish workflow also passes `AGENT_BUILD_ID`, which changes on every run, so each build reinstalls the agent CLIs and the final stage copies the new install instead of a cached layer from an earlier build.
 
 For a local build, use Bash to pass the same file without evaluating it as shell code:
 

@@ -311,6 +311,8 @@ RUN sed -i \
 FROM installer AS agent-antigravity-cli
 
 ARG ANTIGRAVITY_CLI_VERSION=latest
+# Changes every build so the final stage cannot reuse an old copy of a latest install.
+ARG AGENT_BUILD_ID
 
 COPY --from=devcontainers /tmp/devcontainers/features/antigravity-cli /tmp/devcontainers/features/antigravity-cli
 
@@ -319,6 +321,7 @@ RUN VERSION="${ANTIGRAVITY_CLI_VERSION}" bash /tmp/devcontainers/features/antigr
 FROM installer AS agent-copilot
 
 ARG COPILOT_VERSION=latest
+ARG AGENT_BUILD_ID
 
 COPY --from=devcontainers /tmp/devcontainers/features/copilot-cli /tmp/devcontainers/features/copilot-cli
 
@@ -327,6 +330,7 @@ RUN VERSION="${COPILOT_VERSION}" bash /tmp/devcontainers/features/copilot-cli/in
 FROM installer AS agent-opencode
 
 ARG OPENCODE_VERSION=latest
+ARG AGENT_BUILD_ID
 
 COPY --from=devcontainers /tmp/devcontainers/features/opencode /tmp/devcontainers/features/opencode
 
@@ -335,6 +339,7 @@ RUN VERSION="${OPENCODE_VERSION}" bash /tmp/devcontainers/features/opencode/inst
 FROM installer AS agent-claude-code
 
 ARG CLAUDE_CODE_VERSION=latest
+ARG AGENT_BUILD_ID
 
 ENV _REMOTE_USER=ubuntu
 ENV _REMOTE_USER_HOME=/home/ubuntu
@@ -347,6 +352,7 @@ RUN VERSION="${CLAUDE_CODE_VERSION}" bash /tmp/devcontainers/features/claude-cod
 FROM installer AS agent-codex
 
 ARG CODEX_VERSION=latest
+ARG AGENT_BUILD_ID
 
 ENV _REMOTE_USER=ubuntu
 ENV _REMOTE_USER_HOME=/home/ubuntu
