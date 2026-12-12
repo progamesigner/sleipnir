@@ -25,6 +25,7 @@ One container image that hosts a whole agent fleet: [Herdr](https://herdr.dev) m
 | `rc-claude-log` | longrun | always; logger for `rc-claude` | s6 restarts it |
 | `rc-codex` | longrun | `SLEIPNIR_ENABLE_RC_CODEX` (default 0) | s6 restarts it |
 | `scheduler` | longrun | `SLEIPNIR_ENABLE_SCHEDULER` (default 0) | s6 restarts it |
+| `skirnir` | longrun | `SLEIPNIR_ENABLE_SKIRNIR` (default 0) | s6 restarts it |
 | `rex` | longrun | `SLEIPNIR_ENABLE_REX` (default 0) | s6 restarts it |
 
 Every service drops to `ubuntu` with `s6-setuidgid`. Only the s6 supervision tree runs as root, which is s6-overlay's normal arrangement.
@@ -83,6 +84,8 @@ The image pins the osewa release in `versions`. osewa documents hourly auto-upda
 `scheduler` runs a user-authored crontab with [Supercronic](https://github.com/aptible/supercronic). Supercronic fits the container better than `cron` or a systemd timer: PID 1 is `s6-svscan`, systemd is offline, and Supercronic is one static binary that logs to stdout without needing root or setuid. The service validates the crontab, drops to `ubuntu`, and watches the file for changes, including Kubernetes ConfigMap atomic updates.
 
 The default crontab is `/etc/sleipnir/scheduler/crontab`; override it with `SLEIPNIR_SCHEDULER_CRONTAB`. One file can hold any number of jobs and may set `CRON_TZ` itself. Commands should use absolute paths. They start in `/home/ubuntu` unless `SLEIPNIR_SCHEDULER_WORKDIR` says otherwise. A missing or empty crontab brings the service down cleanly because having nothing scheduled is a normal state.
+
+`skirnir` runs [Skírnir](https://github.com/progamesigner/skirnir), the runner that claims Huginn's runs and carries them out with the agent CLIs in this image. The image installs the release pinned as `SKIRNIR_VERSION` in `versions` after checking it against the release's `SHA256SUMS`. Skírnir runs as `ubuntu` like the agent CLIs it starts, so a run is kept to its workspace by each CLI's own sandbox, which the config's executor arguments turn on. The config in `SLEIPNIR_SKIRNIR_CONFIG` holds the runner token's variable, and Skírnir keeps the token itself out of the runs' environment. The service stays down when that config is missing or fails `skirnir check`, as it does without a token. On SIGTERM Skírnir stops claiming and lets running attempts finish.
 
 `rex` runs a [Rex](https://www.superlogical.com/rex) server as `ubuntu` with `rex server run`. The image installs the `rex` package pinned in `versions` from Superlogical's signed apt repository, but keeps only the binary, the `xterm-rex` terminfo entry and the SSH snippet that downgrades `TERM` for hosts without it. The package's systemd units cannot run here, for the same reason as `rc-agy`, so s6 is the service manager. Any `rex` command starts a personal server when none is running, and that server stops about 10 seconds after its last session closes. The service keeps one running instead, so sessions stay available with nobody attached. When another Rex server already holds the socket, such as one a `rex` command started, the service waits for that server to end instead of restarting every second. The health check ignores the service.
 
@@ -203,6 +206,8 @@ Delete the override in `~/.local/bin` to fall back to the image baseline.
 | `SLEIPNIR_ENABLE_SCHEDULER` | `0` | Set to `1` to run the scheduler. |
 | `SLEIPNIR_SCHEDULER_CRONTAB` | `/etc/sleipnir/scheduler/crontab` | Authored crontab to validate, watch and run. Mount a file here or point to another path. |
 | `SLEIPNIR_SCHEDULER_WORKDIR` | `/home/ubuntu` | Working directory inherited by scheduled commands. Prefer absolute command paths in the crontab. |
+| `SLEIPNIR_ENABLE_SKIRNIR` | `0` | Set to `1` to run Skírnir. |
+| `SLEIPNIR_SKIRNIR_CONFIG` | `/etc/skirnir/config.yaml` | Skírnir config file. |
 ### Tailscale
 
 `tailscaled` keeps its identity and SSH host keys in `TS_STATE_DIR` (default

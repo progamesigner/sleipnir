@@ -44,6 +44,24 @@ RUN case "${TARGETARCH}" in \
  && tar -C /opt/s6 -Jxpf /tmp/s6-arch.tar.xz \
  && rm -f /tmp/s6-noarch.tar.xz /tmp/s6-arch.tar.xz
 
+FROM fetcher AS skirnir
+
+ARG TARGETARCH
+
+ARG SKIRNIR_VERSION=none
+
+RUN case "${TARGETARCH}" in \
+        amd64|arm64) ;; \
+        *) echo "unsupported architecture: ${TARGETARCH}" >&2 ; exit 1 ;; \
+    esac \
+ && cd /tmp \
+ && curl -fsSL -o SHA256SUMS https://github.com/progamesigner/skirnir/releases/download/v${SKIRNIR_VERSION}/SHA256SUMS \
+ && curl -fsSL -o skirnir_v${SKIRNIR_VERSION}_linux_${TARGETARCH} https://github.com/progamesigner/skirnir/releases/download/v${SKIRNIR_VERSION}/skirnir_v${SKIRNIR_VERSION}_linux_${TARGETARCH} \
+ && grep "  skirnir_v${SKIRNIR_VERSION}_linux_${TARGETARCH}\$" SHA256SUMS | sha256sum --check --strict - \
+ && install -D -m 0755 skirnir_v${SKIRNIR_VERSION}_linux_${TARGETARCH} /usr/local/bin/skirnir \
+ && /usr/local/bin/skirnir version \
+ && rm -f SHA256SUMS skirnir_v${SKIRNIR_VERSION}_linux_${TARGETARCH}
+
 FROM fetcher AS supercronic
 
 ARG TARGETARCH
@@ -417,6 +435,7 @@ COPY --from=osewa /usr/local/bin/osewa /usr/local/bin/osewa
 COPY --from=rex /opt/rex/usr/bin/ /usr/bin/
 COPY --from=rex /opt/rex/usr/share/terminfo/ /usr/share/terminfo/
 COPY --from=rex /opt/rex/etc/ssh/ssh_config.d/50-rex.conf /etc/ssh/ssh_config.d/50-rex.conf
+COPY --from=skirnir /usr/local/bin/skirnir /usr/local/bin/skirnir
 COPY --from=supercronic /supercronic /usr/local/bin/supercronic
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=lang-bun /usr/local/bin/bun /usr/local/bin/bun
@@ -508,10 +527,13 @@ ENV SLEIPNIR_ENABLE_RC_CLAUDE=0
 ENV SLEIPNIR_ENABLE_RC_CODEX=0
 ENV SLEIPNIR_ENABLE_REX=0
 ENV SLEIPNIR_ENABLE_SCHEDULER=0
+ENV SLEIPNIR_ENABLE_SKIRNIR=0
 ENV SLEIPNIR_ENABLE_TAILSCALE=0
 
 ENV SLEIPNIR_SCHEDULER_CRONTAB=/etc/sleipnir/scheduler/crontab
 ENV SLEIPNIR_SCHEDULER_WORKDIR=/home/ubuntu
+
+ENV SLEIPNIR_SKIRNIR_CONFIG=/etc/skirnir/config.yaml
 
 ENV SLEIPNIR_TAILSCALE_TUN=tailscale0
 

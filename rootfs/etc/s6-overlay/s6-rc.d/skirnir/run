@@ -1,0 +1,16 @@
+#!/command/with-contenv sh
+
+[ "${SLEIPNIR_ENABLE_SKIRNIR:-0}" = "1" ] || { s6-svc -O . ; exit 0 ; }
+
+CONFIG="${SLEIPNIR_SKIRNIR_CONFIG:-/etc/skirnir/config.yaml}"
+
+# Without a config there is nothing to serve, which is not a failure.
+[ -s "${CONFIG}" ] || { echo "skirnir: no config at ${CONFIG}" >&2 ; s6-svc -O . ; exit 0 ; }
+
+if ! s6-setuidgid ubuntu skirnir -config "${CONFIG}" check ; then
+    echo "skirnir: check failed for ${CONFIG}, such as for a missing token" >&2
+    s6-svc -O .
+    exit 0
+fi
+
+exec s6-setuidgid ubuntu skirnir -config "${CONFIG}" serve
