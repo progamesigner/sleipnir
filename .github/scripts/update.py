@@ -201,6 +201,13 @@ CATALOG: list[Dependency] = [
         policy='major',
     ),
     Dependency(
+        name='SKIRNIR_VERSION',
+        kind='releases',
+        source='progamesigner/skirnir',
+        prefix='v',
+        policy='major',
+    ),
+    Dependency(
         name='SUPERCRONIC_VERSION',
         kind='releases',
         source='aptible/supercronic',
