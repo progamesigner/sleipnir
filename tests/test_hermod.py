@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -131,7 +132,12 @@ class HermodTest(unittest.TestCase):
         self.assertTrue(other.exists())
         self.assertNotIn('copilot', h.AGENTS)
 
-    def test_install_writes_v2_opencode_plugin(self):
+    def test_install_writes_opencode_tui_plugin_and_removes_server_plugin(self):
+        plugins = self.path / '.config/opencode/plugins'
+        plugins.mkdir(parents=True)
+        legacy = plugins / 'sleipnir-hermod.js'
+        legacy.write_text('old server plugin')
+
         def which(name):
             return '/usr/bin/opencode' if name == 'opencode' else None
 
@@ -139,16 +145,12 @@ class HermodTest(unittest.TestCase):
                 patch.object(h.shutil, 'which', side_effect=which), \
                 patch.dict(os.environ, {'CODEX_HOME': str(self.path / '.codex')}):
             h.install()
+            h.install()
 
-        plugin = (self.path / '.config/opencode/plugins/sleipnir-hermod.js').read_text()
-        self.assertIn('import { Plugin } from "@opencode/plugin"', plugin)
-        self.assertIn('export default Plugin.define({', plugin)
-        self.assertIn('id: "sleipnir-hermod"', plugin)
-        self.assertIn('ctx.event.subscribe({', plugin)
-        self.assertIn('types: ["session.created", "session.updated"]', plugin)
-        self.assertIn('event.data?.sessionID', plugin)
-        self.assertIn('event.location?.directory', plugin)
-        self.assertIn('lastKey', plugin)
+        # A top-level file would run in OpenCode's background service, which holds no terminal.
+        self.assertFalse(legacy.exists())
+        self.assertEqual(sorted(p.name for p in (plugins / 'sleipnir-hermod').iterdir()), ['tui.js'])
+        self.assertEqual((plugins / 'sleipnir-hermod/tui.js').read_text(), h.opencode_plugin_source())
 
     def test_install_writes_flat_named_agy_hook_and_cleans_legacy(self):
         hooks_path = self.path / '.gemini/config/hooks.json'
@@ -199,10 +201,53 @@ class HermodTest(unittest.TestCase):
             b'mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93\x07',
         )
 
-    def test_opencode_plugin_reports_resumed_session_argv(self):
-        plugin = h.opencode_plugin_source()
-        self.assertIn('process.argv', plugin)
-        self.assertIn('--session', plugin)
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_opencode_tui_plugin_reports_each_root_session_it_shows(self):
+        plugin = self.path / 'tui.mjs'
+        plugin.write_text(h.opencode_plugin_source())
+        log = self.path / 'hooks.log'
+        bin_dir = self.path / 'bin'
+        bin_dir.mkdir()
+        fake = bin_dir / 'sleipnir-hermod'
+        fake.write_text(f'#!/bin/sh\nprintf "%s|" "$*" >> {log}\ncat >> {log}\necho >> {log}\n')
+        fake.chmod(0o755)
+        harness = self.path / 'harness.mjs'
+        harness.write_text('''
+const plugin = (await import(process.argv[2])).default
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+let route = { type: "session", sessionID: "ses_child123" }
+let loaded = false
+const api = {
+  ui: { router: { current: () => route } },
+  data: { session: {
+    root: (id) => (id === "ses_child123" ? "ses_root1234" : id),
+    get: (id) => (loaded ? { location: { directory: "/work/" + id } } : undefined),
+  } },
+}
+const dispose = plugin.setup(api)
+await sleep(300)
+loaded = true
+await sleep(1300)
+route = { type: "home" }
+await sleep(1100)
+route = { type: "session", sessionID: "ses_other123" }
+await sleep(1300)
+dispose()
+console.log(plugin.id)
+''')
+        env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}'}
+        result = subprocess.run(['node', str(harness), plugin.as_uri()], cwd=self.cwd, env=env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'sleipnir-hermod')
+        # The subagent's root, again once its directory loads, then each new session; home reports nothing.
+        lines = [line.split('|', 1) for line in log.read_text().splitlines()]
+        self.assertEqual([args for args, _ in lines], ['hook opencode start'] * 3)
+        self.assertEqual([json.loads(body) for _, body in lines], [
+            {'session_id': 'ses_root1234', 'cwd': str(self.cwd)},
+            {'session_id': 'ses_root1234', 'cwd': '/work/ses_root1234'},
+            {'session_id': 'ses_other123', 'cwd': '/work/ses_other123'},
+        ])
 
     def test_resume_argv(self):
         argv = h.resume_argv('claude', 'session-123', ['--model', 'opus', '--resume', 'other', 'prompt'])

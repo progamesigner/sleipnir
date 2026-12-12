@@ -424,58 +424,61 @@ def remove_hooks(path, agent):
 
 
 def opencode_plugin_source():
-    return '''import { Plugin } from "@opencode/plugin"
+    # OpenCode 2 runs a plugin's server part in one background service outside every terminal, so
+    # only the TUI part runs in the process that holds the terminal's token and TTY.
+    return '''// Written by `sleipnir-hermod install`.
+import { spawn } from "node:child_process"
 
-export default Plugin.define({
-  id: "sleipnir-hermod",
-  setup(ctx) {
-    const controller = new AbortController()
-    let lastKey = null
-    const report = async (sessionID, directory) => {
-      if (!sessionID) return
-      const key = `${sessionID}\\0${directory || ""}`
-      if (key === lastKey) return
-      lastKey = key
-      try {
-        const child = Bun.spawn(["sleipnir-hermod", "hook", "opencode", "start"], {
-          stdin: new Blob([JSON.stringify({
-            session_id: sessionID,
-            cwd: directory,
-          })]),
-          stdout: "ignore",
-          stderr: "ignore",
-        })
-        const code = await child.exited
-        if (code !== 0) lastKey = null
-      } catch (error) {
-        lastKey = null
-        console.error("sleipnir-hermod hook failed", error)
-      }
+const POLL_MS = 1000
+
+function shownSession(api) {
+  const route = api.ui.router.current()
+  if (!route || route.type !== "session" || !route.sessionID) return ""
+  // A subagent's view resumes through its root conversation.
+  try { return api.data.session.root(route.sessionID) || route.sessionID } catch { return route.sessionID }
+}
+
+function report(sessionID, cwd) {
+  return new Promise((resolve) => {
+    try {
+      const child = spawn("sleipnir-hermod", ["hook", "opencode", "start"], { stdio: ["pipe", "ignore", "ignore"] })
+      child.once("error", () => resolve(false))
+      child.once("exit", (code) => resolve(code === 0))
+      child.stdin.on("error", () => {})
+      child.stdin.end(JSON.stringify({ session_id: sessionID, cwd }))
+    } catch {
+      resolve(false)
     }
-    const resumedSession = () => {
-      for (let i = 2; i < process.argv.length; i += 1) {
-        const arg = process.argv[i]
-        if (arg === "--session" || arg === "-s") return process.argv[i + 1]
-        if (arg.startsWith("--session=")) return arg.slice("--session=".length)
-      }
-      return null
+  })
+}
+
+function setup(api) {
+  let reported = ""
+  let busy = false
+  const sync = async () => {
+    if (busy) return
+    let sessionID = ""
+    try { sessionID = shownSession(api) } catch { return }
+    if (!sessionID) return
+    // The session's own directory replaces the launch directory once the TUI has loaded it.
+    let cwd = process.cwd()
+    try { cwd = api.data.session.get(sessionID)?.location?.directory || cwd } catch {}
+    const key = `${sessionID}\\0${cwd}`
+    if (key === reported) return
+    busy = true
+    try {
+      if (await report(sessionID, cwd)) reported = key
+    } finally {
+      busy = false
     }
-    void report(resumedSession(), process.cwd())
-    void (async () => {
-      try {
-        for await (const event of ctx.event.subscribe({
-          types: ["session.created", "session.updated"],
-          signal: controller.signal,
-        })) {
-          await report(event.data?.sessionID, event.location?.directory)
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) console.error("sleipnir-hermod event subscription failed", error)
-      }
-    })()
-    return () => controller.abort()
-  },
-})
+  }
+  const timer = setInterval(() => void sync(), POLL_MS)
+  timer.unref?.()
+  void sync()
+  return () => clearInterval(timer)
+}
+
+export default { id: "sleipnir-hermod", setup }
 '''
 
 
@@ -500,7 +503,11 @@ def install():
         except (OSError, ValueError, TypeError) as error:
             errors.append(f'agy: {error}')
     if shutil.which('opencode'):
-        plugin = home / '.config/opencode/plugins/sleipnir-hermod.js'
+        plugins = home / '.config/opencode/plugins'
+        # A top-level plugin file runs in OpenCode's background service, which holds no terminal.
+        with contextlib.suppress(FileNotFoundError):
+            (plugins / 'sleipnir-hermod.js').unlink()
+        plugin = plugins / 'sleipnir-hermod/tui.js'
         plugin.parent.mkdir(parents=True, exist_ok=True)
         plugin.write_text(opencode_plugin_source())
     if errors:
