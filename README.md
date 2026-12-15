@@ -345,3 +345,7 @@ The PR includes a version table and upstream release notes, without AI inference
 `KUBECTL_VERSION` pins the Kubernetes client. Dependency updates stay within its minor series; change the pin deliberately when upgrading the cluster. The Kubernetes installer verifies the official SHA256 checksum for both amd64 and arm64. Helm and Kustomize are disabled in this installer stage.
 
 `K9S_VERSION` pins k9s, with stable updates within its current major version. Both kubectl and k9s use `/home/ubuntu/.kube/config` (or `KUBECONFIG`). Mount a populated kubeconfig directory with referenced certificates or use a self-contained kubeconfig; exec-based authentication also requires its credential helper in the image.
+
+## License
+
+Released under the [MIT License](LICENSE).
