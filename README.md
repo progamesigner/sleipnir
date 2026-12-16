@@ -348,4 +348,6 @@ The PR includes a version table and upstream release notes, without AI inference
 
 ## License
 
-Released under the [MIT License](LICENSE).
+The source code and documentation for Sleipnir are licensed under the [Apache License 2.0](LICENSE). Third-party materials retain their own licenses.
+
+Copyright (c) 2026 Yang Sheng Han
