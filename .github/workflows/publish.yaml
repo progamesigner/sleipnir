@@ -9,7 +9,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      image_version: ${{ steps.version.outputs.image_version }}
+    steps:
+    - id: version
+      run: echo "image_version=$(date --utc +'%Y.%m.%d')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs:
+    - version
+    env:
+      IMAGE_VERSION: ${{ needs.version.outputs.image_version }}
     permissions:
       contents: read
       packages: write
@@ -29,7 +42,6 @@ jobs:
     - run: |
         platform=${{ matrix.platform }}
         echo PLATFORM_PAIR=${platform//\//-} >> $GITHUB_ENV
-        echo IMAGE_CREATED=$(date --utc +'%Y-%m-%dT%H:%M:%SZ') >> $GITHUB_ENV
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - id: versions
       run: |
@@ -56,7 +68,9 @@ jobs:
         labels: |
           org.opencontainers.image.authors=Yang Sheng Han <progamesigner@gmail.com>
           org.opencontainers.image.description=One container image that hosts a whole agent fleet
-          org.opencontainers.image.vendor=https://github.com/${{ github.repository }}
+          org.opencontainers.image.url=https://github.com/${{ github.repository }}
+          org.opencontainers.image.vendor=progamesigner
+          org.opencontainers.image.version=${{ env.IMAGE_VERSION }}
     - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       id: build
       with:
@@ -86,6 +100,9 @@ jobs:
     runs-on: ubuntu-24.04
     needs:
     - build
+    - version
+    env:
+      IMAGE_VERSION: ${{ needs.version.outputs.image_version }}
     permissions:
       contents: read
       packages: write
@@ -101,8 +118,6 @@ jobs:
         registry: ghcr.io
         username: ${{ github.repository_owner }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    - run: |
-        echo IMAGE_VERSION=$(date --utc +'%Y.%m.%d')-r${{ github.run_number }} >> $GITHUB_ENV
     - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       id: meta
       with:
