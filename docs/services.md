@@ -108,7 +108,7 @@ A missing or empty crontab brings the service down cleanly, because having nothi
 
 `skirnir` runs [Skírnir](https://github.com/progamesigner/skirnir), the runner that claims Huginn's runs and carries them out with the agent CLIs in this image. Skírnir runs as `ubuntu` like the agent CLIs it starts, so each CLI's own sandbox keeps a run to its workspace. The executor arguments in the config turn that sandbox on.
 
-The config in `SLEIPNIR_SKIRNIR_CONFIG` names the variable that holds the runner token, and Skírnir keeps the token itself out of the runs' environment. The service stays down when that config is missing or fails `skirnir check`, as it does without a token. On SIGTERM Skírnir stops claiming and lets running attempts finish.
+The config in `SLEIPNIR_SKIRNIR_CONFIG` names the variable that holds the runner token, and Skírnir keeps the token itself out of the runs' environment. The service stays down when that config is missing or fails `skirnir check`, as it does without a token. On SIGTERM Skírnir stops the agent CLIs that are running and reports their attempts as failed. Huginn may offer a run again when no turn of it had finished.
 
 ## rex
 
