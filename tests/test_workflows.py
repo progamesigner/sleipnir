@@ -1,3 +1,4 @@
+import importlib.util
 from pathlib import Path
 import re
 import unittest
@@ -44,6 +45,21 @@ class WorkflowTests(unittest.TestCase):
         self.assert_calls_tests(publish['test'])
         self.assertIn('test', needs(publish['build']))
         self.assertIn('build', needs(publish['publish']))
+
+    def test_pull_request_body_says_the_update_merges_itself(self):
+        spec = importlib.util.spec_from_file_location('update', ROOT / '.github/scripts/update.py')
+        update = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(update)
+        body = update.format_body({
+            'owner': 'owner', 'repository': 'repository', 'source_sha': '0' * 40,
+            'original_content': '', 'updated_content': '', 'inventory': [],
+            'unmanaged_inputs': [], 'can_apply': True,
+            'changes': [{'arg': 'UV_VERSION', 'current': '1.0.0', 'version': '1.0.1', 'notes': '',
+                         'url': 'https://example.com', 'status': 'update', 'history_complete': True}],
+        })
+        self.assertNotIn('never merges', body)
+        self.assertNotIn('merge when ready', body)
+        self.assertIn('merges this pull request after the tests pass', body)
 
 
 if __name__ == '__main__':
