@@ -2,7 +2,6 @@ name: Test Sleipnir
 
 on:
   push:
-    # publish.yaml calls these tests for main.
     branches-ignore:
     - main
   pull_request:
