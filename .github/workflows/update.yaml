@@ -16,6 +16,9 @@ jobs:
       pull-requests: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      pr_number: ${{ steps.pr.outputs.pull-request-number }}
+      head_sha: ${{ steps.pr.outputs.pull-request-head-sha }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -40,7 +43,29 @@ jobs:
         commit-message: Update tool versions
         title: ${{ steps.versions.outputs.title }}
         body-path: ${{ runner.temp }}/versions.md
-    - if: steps.pr.outputs.pull-request-number
-      env:
+
+  # A pull request opened with GITHUB_TOKEN starts no workflows, so call the tests here.
+  test:
+    needs:
+    - update
+    if: needs.update.outputs.pr_number
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yaml
+    with:
+      ref: ${{ needs.update.outputs.head_sha }}
+
+  merge:
+    needs:
+    - update
+    - test
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - env:
         GH_TOKEN: ${{ github.token }}
-      run: gh pr merge "${{ steps.pr.outputs.pull-request-number }}" --repo "${{ github.repository }}" --squash --delete-branch
+        HEAD_SHA: ${{ needs.update.outputs.head_sha }}
+      run: gh pr merge "${{ needs.update.outputs.pr_number }}" --repo "${{ github.repository }}" --squash --delete-branch --match-head-commit "$HEAD_SHA"

@@ -65,7 +65,7 @@ The service definitions and scripts are in `rootfs/`, and `versions` pins what t
 python3 -m unittest discover -s tests -v
 ```
 
-Building the image takes a long time and no workflow runs the tests, so run them before you send a change. [Building](docs/building.md) has the build command and what the tests cover.
+The same tests run on every push and pull request, and an image is published only after they pass. Run them yourself before you send a change. [Building](docs/building.md) has the build command and what the tests cover.
 
 ## License
 

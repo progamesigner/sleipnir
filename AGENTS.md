@@ -12,7 +12,7 @@ Sleipnir is a container image that hosts coding agents and the services people u
 
 ## How to know a change is right
 
-- `python3 -m unittest discover -s tests` takes about a minute and a half. Nothing runs it for you.
+- `python3 -m unittest discover -s tests` takes about a minute and a half. `test.yaml` runs it on pushes and pull requests, and the daily update and the image build wait for it. Run it yourself before you send a change.
 - For a bug, first write a test that fails because of it. The tests run the real scripts with their fixed paths swapped for temporary ones, so change the test when you change how a script spells a path.
 - The tests start neither s6 nor a container. For a change to a service or the Dockerfile, build the image as docs/building.md describes and start it twice: with empty volumes, and with volumes from the previous image. Say plainly what you could not check.
 - Never try a change on a container people are using, because restarting it ends their agents. Use a separate container with its own volumes and ports.

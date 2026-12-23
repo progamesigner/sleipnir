@@ -9,6 +9,11 @@ on:
   workflow_dispatch:
 
 jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yaml
+
   version:
     runs-on: ubuntu-24.04
     permissions: {}
@@ -20,6 +25,7 @@ jobs:
 
   build:
     needs:
+    - test
     - version
     env:
       IMAGE_VERSION: ${{ needs.version.outputs.image_version }}

@@ -15,7 +15,9 @@ python3 -m unittest discover -s tests -v
 
 The tests need Python 3, `gpg`, `ssh-agent`, `ssh-keygen`, `curl` and `jq`, and take about a minute and a half. One OpenCode plugin test is skipped without `node`. They copy each script, replace its fixed paths and `s6-setuidgid ubuntu` with temporary ones, and run it for real: the unlock tests start their own `gpg-agent` and `ssh-agent`, and the health check tests serve HTTP over a real Unix socket, with success, failure and timeout cases.
 
-No workflow runs the tests, so run them yourself before you send a change. They do not start s6 or a container. Checking the whole container lifecycle still needs a built image and a container runtime.
+`test.yaml` runs them on every pull request and on every push to a branch other than `main`. For `main`, `publish.yaml` calls the same workflow before it builds the image, and `update.yaml` calls it before it merges new versions. Run them yourself before you send a change.
+
+They do not start s6 or a container. Checking the whole container lifecycle still needs a built image and a container runtime.
 
 ## Versions
 
@@ -47,11 +49,13 @@ The final stage fails the build when an expected binary is missing from `PATH`.
 
 ## Publishing
 
-`publish.yaml` runs on every push to `main`, daily at 12:30 UTC, and on demand. It builds `linux/amd64` and `linux/arm64` on native runners, with a build cache in the registry per platform, provenance and an SBOM. Then it joins the two into one image tagged `latest`, `sha-<short commit>` and a version of the form `YYYY.MM.DD-r<run number>`.
+`publish.yaml` runs on every push to `main`, daily at 12:30 UTC, and on demand. It runs the tests first and publishes nothing if they fail. Then it builds `linux/amd64` and `linux/arm64` on native runners, with a build cache in the registry per platform, provenance and an SBOM. Finally it joins the two into one image tagged `latest`, `sha-<short commit>` and a version of the form `YYYY.MM.DD-r<run number>`.
 
 ## Dependency updates
 
-`update.yaml` checks stable upstream versions daily at 12:00 UTC and can also be run on demand. It changes only `versions`, opens one pull request from `automation/update-versions` as `github-actions[bot]` with signed commits, and squash-merges it. The daily publish run half an hour later builds the result.
+`update.yaml` checks stable upstream versions daily at 12:00 UTC and can also be run on demand. It changes only `versions`, opens one pull request from `automation/update-versions` as `github-actions[bot]` with signed commits, runs the tests on that commit, and squash-merges it when they pass. The daily publish run half an hour later builds the result.
+
+If the tests fail, the pull request stays open and `main` keeps the old versions. The next run updates the same pull request and tests it again. A pull request opened by `github-actions[bot]` starts no workflows of its own, so look for the test result in the `update.yaml` run. The tests do not read `versions` or build the image, so a version that breaks the image build still reaches `main` and fails in the publish run instead.
 
 - A source lookup failure stops the whole run, so there are no partial updates.
 - Major upgrades and prereleases are excluded.
