@@ -43,7 +43,7 @@ Both use `/home/ubuntu/.kube/config`, or `KUBECONFIG`. Mount a populated kubecon
 - Into `~/.local/bin`: it persists when that path is on a volume.
 - In place over `/usr/local/bin` or `/usr/local/share`: it is lost on restart, and the image's version is back.
 
-`hc update` replaces the `herdr-core` it runs from, which is the image's `/usr/local/bin` copy unless `~/.local/bin` overrides it. To keep a newer core across restarts, install it with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`, which writes `~/.local/bin/herdr-core`.
+`hc update` replaces the `herdr-core` it runs from, which is the image's `/usr/local/bin` copy unless `~/.local/bin` overrides it. To keep a newer core across restarts, install it with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`, which writes `~/.local/bin/herdr-core`. The `herdr-core` service starts the first copy on `PATH`, so it uses that one too.
 
 `osewa update <host>`, run from a client, writes `~/.local/bin/osewa` and restarts the server.
 
