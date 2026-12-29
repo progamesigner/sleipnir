@@ -26,6 +26,7 @@ Each agent keeps its own credentials in its own directory. On every start `sleip
 | `/home/ubuntu/.local/state/moshi` | Moshi pairing secret, also easy to miss; lose it and you pair the phone again |
 | `/home/ubuntu/.config/osewa` | osewa `server.key` and the `devices` allow list; lose it and every client enrolls again |
 | `/home/ubuntu/.local/state/osewa` | osewa state; `--daemon` would log here, but the s6 service logs to the container log |
+| `/usr/local/agent-cli` | Agent CLI updates and active symlinks; mount a volume to keep them across replacements |
 | `/home/ubuntu/.local/bin` | [CLI updates](tools.md#update-a-cli-without-rebuilding) that outlive a restart |
 | `/home/ubuntu/.gnupg`, `/home/ubuntu/.ssh` | [Keys](keys.md) |
 | `/home/ubuntu/.kube` | kubeconfig for kubectl and k9s, if you use them; `sleipnir-init` does not create it |
@@ -81,7 +82,7 @@ If browsers reach the Moshi web client under a hostname, such as an Ingress host
 
 ## Health checks
 
-`/usr/local/bin/sleipnir-healthcheck` takes one argument, `live` or `ready`. It uses Bash, coreutils, curl and jq already in the image. Run it as root with the container's environment, which is what an exec probe does; as `ubuntu` it cannot read s6's service state.
+`/usr/local/bin/sleipnir healthcheck` takes one argument, `live` or `ready`. It uses Python, coreutils and curl already in the image. Run it as root with the container's environment, which is what an exec probe does; as `ubuntu` it cannot read s6's service state.
 
 `live` checks the s6 process status of the enabled `herdr`, `herdr-core`, `moshi`, `osewa` and `tailscaled` services, connects to the configured Moshi listener, and queries Tailscale's LocalAPI with a 3-second request deadline. Disabled services are skipped. Each check is bounded, so allow 10 seconds for the exec probe. This catches an unresponsive daemon even when its PID and socket remain.
 
@@ -92,19 +93,19 @@ Neither probe depends on a public service or a particular peer, so an upstream o
 ```yaml
 startupProbe:
   exec:
-    command: [sleipnir-healthcheck, live]
+    command: [sleipnir, healthcheck, live]
   periodSeconds: 10
   failureThreshold: 30
   timeoutSeconds: 10
 livenessProbe:
   exec:
-    command: [sleipnir-healthcheck, live]
+    command: [sleipnir, healthcheck, live]
   periodSeconds: 30
   failureThreshold: 3
   timeoutSeconds: 10
 readinessProbe:
   exec:
-    command: [sleipnir-healthcheck, ready]
+    command: [sleipnir, healthcheck, ready]
   periodSeconds: 10
   failureThreshold: 2
   timeoutSeconds: 10

@@ -38,7 +38,24 @@ Both use `/home/ubuntu/.kube/config`, or `KUBECONFIG`. Mount a populated kubecon
 
 ## Update a CLI without rebuilding
 
-`PATH` puts `/home/ubuntu/.local/bin` ahead of `/usr/local/bin`, and `ubuntu` owns the image's copies of `code`, `herdr`, `herdr-core`, `moshi-hook`, `osewa`, `tailscale`, `tailscaled`, `uv` and `uvx`, as well as the agent CLI directories. So `herdr update`, `moshi-hook update`, `claude update` and the like all work from inside the container. Whether an update survives a restart depends on where that tool installs:
+Run `sleipnir agent update` to update all five agent CLIs, or name the ones to update:
+
+```sh
+sleipnir agent update claude codex
+sleipnir agent status
+sleipnir agent reset claude
+sleipnir agent reset all
+```
+
+Updates go into `/usr/local/agent-cli/versions/<cli>/<version>/`. A lock serializes updates and resets. Each candidate must pass `--version` before an atomic symlink swap in `/usr/local/agent-cli/bin`. Updates keep the active and previous versions and prune older copies. A failed CLI keeps its old link; the command continues with the others and exits nonzero if any failed. Hermod hooks are refreshed after any update. A CLI already at the latest version needs no download.
+
+The updater uses the same sources as the image installers: npm for Claude and Codex, the official Antigravity manifest, GitHub releases for Copilot, and OpenCode's update API with npm fallback. Antigravity and OpenCode downloads are checked against their published SHA512; npm verifies its package integrity. Copilot's installer source provides no SHA512 check.
+
+Mount `/usr/local/agent-cli` on a volume to keep updates across container replacements. Without that volume, updates disappear with the container. A new image still uses any volume's selected versions until you update or reset them. Reset removes only the selected symlinks, leaving the downloaded versions on disk and allowing the image copies to run again. An override earlier on `PATH` still takes precedence.
+
+`PATH` puts `/home/ubuntu/.local/bin` ahead of `/usr/local/bin`, then `/usr/local/agent-cli/bin` ahead of the image agent directories in `/usr/local/share`. The `agy` wrapper in `/usr/local/bin` delegates to the first other `agy` on `PATH`. Status shows that selected executable, its source (`pvc`, `image` or `override`), and its version.
+
+For other tools, `ubuntu` owns the image's copies of `code`, `herdr`, `herdr-core`, `moshi-hook`, `osewa`, `tailscale`, `tailscaled`, `uv` and `uvx`, as well as the agent CLI directories. So `herdr update`, `moshi-hook update` and the like all work from inside the container. Whether an update survives a restart depends on where that tool installs:
 
 - Into `~/.local/bin`: it persists when that path is on a volume.
 - In place over `/usr/local/bin` or `/usr/local/share`: it is lost on restart, and the image's version is back.

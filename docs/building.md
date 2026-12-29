@@ -3,7 +3,7 @@
 ## Layout
 
 - `Dockerfile` has one stage per tool and a final stage that copies the results together.
-- `rootfs/` is copied over `/` last. It holds the s6 service definitions in `etc/s6-overlay`, and the `sleipnir-healthcheck` and `sleipnir-hermod` scripts in `usr/local/bin`.
+- `rootfs/` is copied over `/` last. It holds the s6 service definitions in `etc/s6-overlay`, and the `sleipnir` command in `usr/local/bin` and its Python modules in `usr/local/lib/sleipnir`.
 - `versions` selects what each build installs.
 - `tests/` checks the scripts in `rootfs/` without a container.
 

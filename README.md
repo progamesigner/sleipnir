@@ -40,7 +40,7 @@ Then repeat the `docker run` command. `docker rm` deletes the container but keep
 - To reach it from other devices, turn on [Tailscale](docs/tailscale.md) and connect with `ssh ubuntu@<TS_HOSTNAME>`. Add the same SSH target in the Herdr desktop app under Settings → Machines, or run `herdr` in the SSH session for the terminal UI. For the phone, pair Moshi with `moshi-hook pair --token <token>`, then `moshi-hook install`.
 - Sign in to each agent once. `claude`, `codex`, `agy`, `copilot`, `opencode` and `gh` keep their credentials in the home directory, so they stay signed in as long as that is on a volume.
 - To upgrade, pull the image and replace the container as above. A new image is published every day with the newest agent CLIs. Set `SLEIPNIR_ENABLE_HERMOD=1` to have agents reopen their conversations afterwards. [Recovery](docs/recovery.md) says what comes back and what does not.
-- To update one tool in place, run its own updater inside the container: `claude update`, `herdr update`, `hc update` and the like. Whether the update outlives a restart [depends on where the tool installs](docs/tools.md#update-a-cli-without-rebuilding).
+- To update the agent CLIs, run `sleipnir agent update` inside the container. Other tools use their own updater, such as `herdr update` or `hc update`. Whether the update outlives a restart [depends on where the tool installs](docs/tools.md#update-a-cli-without-rebuilding).
 
 ## Documentation
 

@@ -29,7 +29,7 @@ For recovery to work, these also have to survive: `~/.local/state/herdr-core` (t
 
 ## Hermod: resume commands for agent CLIs
 
-Set `SLEIPNIR_ENABLE_HERMOD=1` to install Hermod's agent hooks when the container starts. Hermod is the `sleipnir-hermod` script in this image. Its hooks report each agent's resume command to herdr-core. It keeps no state of its own, writes the token nowhere, and runs no service.
+Set `SLEIPNIR_ENABLE_HERMOD=1` to install Hermod's agent hooks when the container starts. Hermod is the `sleipnir hermod` command in this image. Its hooks report each agent's resume command to herdr-core. Installation migrates legacy hook commands to `sleipnir hermod`. It keeps no state of its own, writes the token nowhere, and runs no service.
 
 Each start hook reports the command that resumes the current session in the same working folder, keeping only the flags that shape how the agent runs. An end hook clears the command when the user quits, so herdr-core leaves the terminal at its shell.
 
@@ -43,17 +43,17 @@ What Hermod does differs by agent:
 | Copilot | Copilot reports its own resume command, sandboxed or not. Hermod installs nothing and removes the hook file older images left in `~/.copilot/hooks`. |
 | Codex | Codex 0.176 and later report their own resume command. Hermod removes the hooks older images added to Codex's `hooks.json`. |
 
-Antigravity runs `SessionStart` only for a new conversation and `PreInvocation` only before a prompt. A resumed `agy` would therefore report nothing until its first prompt, and a second loss before that prompt would bring back a bare shell. Hermod reports `agy` as `sleipnir-hermod exec agy --conversation …`, and `/usr/local/bin/agy` links to `sleipnir-hermod`, so every `agy` starts through that launcher. The launcher reports its own command at once, so the report covers the agent from its first moment. Then it runs the first other `agy` on `PATH` as its child, without `OSC7577_TOKEN`, and exits as the child does.
+Antigravity runs `SessionStart` only for a new conversation and `PreInvocation` only before a prompt. A resumed `agy` would therefore report nothing until its first prompt, and a second loss before that prompt would bring back a bare shell. Hermod reports `agy` as `sleipnir hermod exec agy --conversation …`, and `/usr/local/bin/agy` links to `sleipnir`, so every `agy` starts through that launcher. The launcher reports its own command at once, so the report covers the agent from its first moment. Then it runs the first other `agy` on `PATH` as its child, without `OSC7577_TOKEN`, and exits as the child does.
 
 OpenCode 2 runs a top-level plugin file in its shared background service, which belongs to no terminal and holds no token, so the plugin runs in each TUI instead. The TUI API has no event for a change of the session on screen. The plugin checks once a second and reports the root session the TUI shows, in that session's own folder.
 
-Hooks are appended after existing hooks, and installation leaves unrelated hooks in order. Hook commands call `sleipnir-hermod hook <agent> <event>` directly. No zsh hook is installed.
+Hooks are appended after existing hooks, and installation leaves unrelated hooks in order. Hook commands call `sleipnir hermod hook <agent> <event>` directly. No zsh hook is installed.
 
 ### Who can report a resume command
 
 herdr-core gives each terminal a token, `OSC7577_TOKEN`, and later runs whatever command was reported with it, outside any sandbox. Whoever holds the token can set that command, so Hermod keeps it away from sandboxed code:
 
-- A hook never takes the token from its own environment. It reads it from `/proc/<pid>/environ` of the agent, or of the agent's parent when that parent is the `sleipnir-hermod exec` launcher, and reports for that process.
+- A hook never takes the token from its own environment. It reads it from `/proc/<pid>/environ` of the agent, or of the agent's parent when that parent is the `sleipnir hermod exec` launcher, and reports for that process.
 - Agent sandboxes run in their own PID namespace, so a sandboxed command can read neither.
 - agy's sandbox hands its environment unchanged to the commands it runs. The launcher keeps the token out of agy and stays alive as the process that holds it.
 

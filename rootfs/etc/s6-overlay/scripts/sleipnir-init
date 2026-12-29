@@ -29,6 +29,8 @@ for DIRECTORY in \
     /home/ubuntu/.vscode-cli \
     /home/ubuntu/.vscode-server \
     /run/tailscale \
+    /usr/local/agent-cli \
+    /usr/local/agent-cli/bin \
     /usr/local/npm \
     /usr/local/npm/bin \
     /usr/local/npm/lib \

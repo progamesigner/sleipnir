@@ -20,7 +20,7 @@ class HealthcheckTests(unittest.TestCase):
         self.supervisor = self.root / "s6-svstat"
         self.supervisor.write_text('#!/bin/sh\necho "${TEST_SERVICE_UP:-true}"\n')
         self.supervisor.chmod(0o755)
-        source = (ROOT / "rootfs/usr/local/bin/sleipnir-healthcheck").read_text()
+        source = (ROOT / "rootfs/usr/local/lib/sleipnir/healthcheck.py").read_text()
         self.script = self.root / "healthcheck"
         self.script.write_text(source.replace("/command/s6-svstat", str(self.supervisor))
                                .replace("/run/tailscale/tailscaled.sock", self.api_socket))
@@ -34,7 +34,7 @@ class HealthcheckTests(unittest.TestCase):
         }
 
     def run_check(self, mode="live"):
-        return RUN(["/bin/bash", str(self.script), mode], env=self.env,
+        return RUN(["/usr/bin/python3", str(self.script), mode], env=self.env,
                    capture_output=True, text=True, timeout=10)
 
     def api_check(self, body, mode="live", code=200):
@@ -138,7 +138,7 @@ class HealthcheckTests(unittest.TestCase):
     def test_usage(self):
         result = self.run_check("invalid")
         self.assertEqual(result.returncode, 2)
-        result = RUN(["/bin/bash", str(self.script)], capture_output=True, timeout=2)
+        result = RUN(["/usr/bin/python3", str(self.script)], capture_output=True, timeout=2)
         self.assertEqual(result.returncode, 2)
 
 

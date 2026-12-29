@@ -12,7 +12,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'rootfs/usr/local/bin/sleipnir-hermod'
+SCRIPT = Path(__file__).resolve().parents[1] / 'rootfs/usr/local/lib/sleipnir/hermod.py'
+CLI = SCRIPT.parents[2] / 'bin/sleipnir'
 loader = importlib.machinery.SourceFileLoader('hermod', str(SCRIPT))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 h = importlib.util.module_from_spec(spec)
@@ -57,6 +58,25 @@ class HermodTest(unittest.TestCase):
         field = next(part for part in frame.split(b':') if part.startswith(b'argv='))
         return [base64.b64decode(word).decode() for word in field[5:].split(b',')]
 
+    def test_upgrade_migrates_legacy_commands_preserving_other_hooks(self):
+        claude = self.path / '.claude/settings.json'
+        claude.parent.mkdir()
+        claude.write_text(json.dumps({'hooks': {'SessionStart': [{'hooks': [
+            {'type': 'command', 'command': 'echo user-hook'},
+            {'type': 'command', 'command': 'sleipnir-hermod hook claude start'}]}]}}))
+        agy = self.path / '.gemini/config/hooks.json'
+        agy.parent.mkdir(parents=True)
+        agy.write_text(json.dumps({'sleipnir-hermod': {'SessionStart': [
+            {'type': 'command', 'command': 'sleipnir-hermod hook agy start'}]}}))
+        h.install_hooks(claude, 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')])
+        h.install_agy_hooks(agy)
+        first = (claude.read_text(), agy.read_text())
+        self.assertNotIn('sleipnir-hermod hook', first[0] + first[1])
+        self.assertIn('echo user-hook', first[0])
+        h.install_hooks(claude, 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')])
+        h.install_agy_hooks(agy)
+        self.assertEqual(first, (claude.read_text(), agy.read_text()))
+
     def test_install_preserves_hook_order(self):
         path = self.path / 'hooks.json'
         path.write_text(json.dumps({'hooks': {'SessionStart': [
@@ -70,7 +90,7 @@ class HermodTest(unittest.TestCase):
         self.assertEqual(hooks['SessionStart'][0]['hooks'][0]['command'], 'user-first')
         self.assertEqual(hooks['SessionStart'][1]['hooks'][0]['command'], 'user-second')
         self.assertNotIn('matcher', hooks['SessionStart'][-1])
-        self.assertEqual(h.hook_command('claude', 'start'), 'sleipnir-hermod hook claude start')
+        self.assertEqual(h.hook_command('claude', 'start'), 'sleipnir hermod hook claude start')
         result = subprocess.run(['python3', str(SCRIPT), 'hook', 'claude', 'start'],
                                 input=b'invalid json', env=dict(os.environ, SLEIPNIR_ENABLE_HERMOD='1'),
                                 capture_output=True)
@@ -79,7 +99,7 @@ class HermodTest(unittest.TestCase):
     def test_install_sets_three_second_hook_timeouts(self):
         path = self.path / 'hooks.json'
         path.write_text(json.dumps({'hooks': {'SessionEnd': [{'hooks': [
-            {'type': 'command', 'command': 'sleipnir-hermod hook claude end', 'timeout': 10}]}]}}))
+            {'type': 'command', 'command': 'sleipnir hermod hook claude end', 'timeout': 10}]}]}}))
         h.install_hooks(path, 'claude', [('SessionStart', 'start'), ('SessionEnd', 'end')])
         hooks = json.loads(path.read_text())['hooks']
         self.assertEqual(len(hooks['SessionEnd']), 1)
@@ -102,7 +122,7 @@ class HermodTest(unittest.TestCase):
                 {'hooks': [{'type': 'command', 'command': 'user-start'}]},
                 {'matcher': 'startup|resume|clear|compact|new',
                  'hooks': [{'type': 'command', 'command': 'sleipnir-hermod hook codex start', 'timeout': 3}]}],
-            'SessionEnd': [{'hooks': [{'type': 'command', 'command': 'sleipnir-hermod hook codex end'}]}]}}))
+            'SessionEnd': [{'hooks': [{'type': 'command', 'command': 'sleipnir hermod hook codex end'}]}]}}))
         with patch.object(h.Path, 'home', return_value=self.path), \
                 patch.object(h.shutil, 'which', return_value=None), \
                 patch.dict(os.environ, {'CODEX_HOME': str(codex_home)}):
@@ -177,10 +197,10 @@ class HermodTest(unittest.TestCase):
         self.assertIn('moshi-hook', data)
         self.assertEqual(data['sleipnir-hermod'], {
             'SessionStart': [
-                {'type': 'command', 'command': 'sleipnir-hermod hook agy start', 'timeout': 3},
+                {'type': 'command', 'command': 'sleipnir hermod hook agy start', 'timeout': 3},
             ],
             'PreInvocation': [
-                {'type': 'command', 'command': 'sleipnir-hermod hook agy start', 'timeout': 3},
+                {'type': 'command', 'command': 'sleipnir hermod hook agy start', 'timeout': 3},
             ],
         })
 
@@ -208,7 +228,7 @@ class HermodTest(unittest.TestCase):
         log = self.path / 'hooks.log'
         bin_dir = self.path / 'bin'
         bin_dir.mkdir()
-        fake = bin_dir / 'sleipnir-hermod'
+        fake = bin_dir / 'sleipnir'
         fake.write_text(f'#!/bin/sh\nprintf "%s|" "$*" >> {log}\ncat >> {log}\necho >> {log}\n')
         fake.chmod(0o755)
         harness = self.path / 'harness.mjs'
@@ -242,7 +262,7 @@ console.log(plugin.id)
         self.assertEqual(result.stdout.strip(), 'sleipnir-hermod')
         # The subagent's root, again once its directory loads, then each new session; home reports nothing.
         lines = [line.split('|', 1) for line in log.read_text().splitlines()]
-        self.assertEqual([args for args, _ in lines], ['hook opencode start'] * 3)
+        self.assertEqual([args for args, _ in lines], ['hermod hook opencode start'] * 3)
         self.assertEqual([json.loads(body) for _, body in lines], [
             {'session_id': 'ses_root1234', 'cwd': str(self.cwd)},
             {'session_id': 'ses_root1234', 'cwd': '/work/ses_root1234'},
@@ -253,7 +273,7 @@ console.log(plugin.id)
         argv = h.resume_argv('claude', 'session-123', ['--model', 'opus', '--resume', 'other', 'prompt'])
         self.assertEqual(argv, ['claude', '--resume', 'session-123', '--model', 'opus'])
         self.assertEqual(h.resume_argv('agy', 'session-123', ['--mode', 'auto', 'prompt']),
-                         ['sleipnir-hermod', 'exec', 'agy', '--conversation', 'session-123', '--mode', 'auto'])
+                         ['sleipnir', 'hermod', 'exec', 'agy', '--conversation', 'session-123', '--mode', 'auto'])
         with self.assertRaises(ValueError):
             h.resume_argv('claude', "';rm -rf", [])
 
@@ -265,19 +285,19 @@ console.log(plugin.id)
         self.assertEqual(self.argv(frame), ['claude', '--resume', 'session-123', '--model', 'haiku'])
 
     def test_hook_reports_for_the_launcher_that_holds_the_token(self):
-        # agy runs without the token; its `sleipnir-hermod exec` parent keeps it and is what herdr-core resumes.
+        # agy runs without the token; its `sleipnir hermod exec` parent keeps it and is what herdr-core resumes.
         procs = {4242: ({}, ['agy'], 4241),
-                 4241: ({'OSC7577_TOKEN': 'tok-launcher'}, ['python3', '/usr/local/bin/sleipnir-hermod', 'exec', 'agy'], 4240)}
+                 4241: ({'OSC7577_TOKEN': 'tok-launcher'}, ['python3', '/usr/local/bin/sleipnir', 'hermod', 'exec', 'agy'], 4240)}
         self.assertTrue(self.hook('agy', 'start', self.event, ['agy', '--mode', 'auto'], procs=procs))
         frame, = self.frames()
         self.assertTrue(frame.startswith(b'\x1b]7577;pid=4241:'))
         self.assertTrue(self.signed_with(frame, 'tok-launcher'))
-        self.assertEqual(self.argv(frame), ['sleipnir-hermod', 'exec', 'agy', '--conversation', 'session-123', '--mode', 'auto'])
+        self.assertEqual(self.argv(frame), ['sleipnir', 'hermod', 'exec', 'agy', '--conversation', 'session-123', '--mode', 'auto'])
 
     def test_hook_reports_for_a_launcher_started_through_the_agy_link(self):
-        # A plain `agy` runs the launcher as `python3 /usr/local/bin/agy`, with no `sleipnir-hermod exec`.
+        # A plain `agy` runs the launcher as `python3 /usr/local/bin/agy`, with no `sleipnir hermod exec`.
         link = self.path / 'agy'
-        link.symlink_to(SCRIPT)
+        link.symlink_to(CLI)
         procs = {4242: ({}, ['agy'], 4241),
                  4241: ({'OSC7577_TOKEN': 'tok-launcher'}, ['python3', str(link), '--mode', 'auto'], 4240)}
         self.assertTrue(self.hook('agy', 'start', self.event, ['agy', '--mode', 'auto'], procs=procs))
@@ -328,7 +348,7 @@ console.log(plugin.id)
             self.assertEqual(h.exec_agent(argv), 0)
         frame, = self.frames()
         self.assertTrue(frame.startswith(f'\x1b]7577;pid={os.getpid()}:'.encode()))
-        self.assertEqual(self.argv(frame), ['sleipnir-hermod', 'exec', *argv])
+        self.assertEqual(self.argv(frame), ['sleipnir', 'hermod', 'exec', *argv])
         path, child_argv, env = supervise.call_args.args
         self.assertEqual((path, child_argv), ('/opt/agy', argv))
         self.assertNotIn('OSC7577_TOKEN', env)
@@ -361,7 +381,7 @@ console.log(plugin.id)
         links, real = self.path / 'links', self.path / 'real'
         links.mkdir()
         real.mkdir()
-        (links / 'agy').symlink_to(SCRIPT)
+        (links / 'agy').symlink_to(CLI)
         (real / 'agy').write_text('#!/bin/sh\nprintf "%s\\n" "$0" "$@"\n')
         (real / 'agy').chmod(0o755)
         result = subprocess.run([str(links / 'agy'), '--mode', 'auto'], capture_output=True, text=True,

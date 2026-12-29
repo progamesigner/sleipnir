@@ -1,6 +1,6 @@
 #!/command/with-contenv sh
 if [ "${SLEIPNIR_ENABLE_HERMOD:-0}" = "1" ]; then
-    s6-setuidgid ubuntu /usr/local/bin/sleipnir-hermod install || \
+    s6-setuidgid ubuntu /usr/local/bin/sleipnir hermod install || \
         echo "sleipnir: Hermod hook installation failed" >&2
 fi
 [ "${SLEIPNIR_ENABLE_HERDR_CORE:-1}" = "1" ] || { s6-svc -O . ; exit 0 ; }

@@ -100,7 +100,7 @@ def resume_argv(agent, session, args):
         raise ValueError('invalid agent or session')
     selectors = {'claude': '--resume', 'agy': '--conversation', 'opencode': '--session'}
     result = [agent, selectors[agent], session, *flat(launch_flags(agent, args))]
-    return ['sleipnir-hermod', 'exec', *result] if agent in WRAPPED else result
+    return ['sleipnir', 'hermod', 'exec', *result] if agent in WRAPPED else result
 
 
 def proc_args(pid):
@@ -151,17 +151,18 @@ def parent_pid(pid):
 
 def is_launcher(pid):
     args = proc_args(pid)
-    if any(Path(arg).name == 'sleipnir-hermod' for arg in args[:2]) and 'exec' in args[1:3]:
+    if any(Path(arg).name == 'sleipnir' and args[i + 1:i + 3] == ['hermod', 'exec']
+           for i, arg in enumerate(args[:2])):
         return True
     # A plain `agy` starts the launcher through its link, as `python3 /usr/local/bin/agy`.
-    script = os.path.realpath(__file__)
+    script = str(Path(__file__).resolve().parents[2] / 'bin/sleipnir')
     return any(Path(arg).name in WRAPPED and os.path.realpath(arg) == script for arg in args[:2])
 
 
 def token_holder(pid):
     """The process that holds the terminal's OSC 7577 token for an agent, and the token.
 
-    The token is read only from /proc: from the agent itself, or from the `sleipnir-hermod exec`
+    The token is read only from /proc: from the agent itself, or from the `sleipnir hermod exec`
     launcher that started it without the token. Agent sandboxes run in their own PID namespace,
     so nothing sandboxed can read either environment.
     """
@@ -261,12 +262,12 @@ def handle_hook(agent, event, raw):
 
 def find_agent(name):
     """The first `name` on PATH that is not this script, so a link named after the agent can start it."""
-    self = os.path.realpath(__file__)
+    self = str(Path(__file__).resolve().parents[2] / 'bin/sleipnir')
     for directory in os.environ.get('PATH', '').split(os.pathsep):
         candidate = os.path.join(directory or '.', name)
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and os.path.realpath(candidate) != self:
             return candidate
-    raise SystemExit(f'sleipnir-hermod: {name} is not installed')
+    raise SystemExit(f'sleipnir hermod: {name} is not installed')
 
 
 def supervise(path, argv, env):
@@ -306,7 +307,7 @@ def exec_agent(argv):
         return 127
     # This PID holds the token and is what herdr-core resumes, so report before the agent starts.
     with contextlib.suppress(Exception):
-        emit_osc7577(os.getpid(), argv=['sleipnir-hermod', 'exec', *argv], cwd=os.getcwd())
+        emit_osc7577(os.getpid(), argv=['sleipnir', 'hermod', 'exec', *argv], cwd=os.getcwd())
     return supervise(path, argv, env)
 
 
@@ -331,11 +332,24 @@ def atomic_json(path, value):
 
 
 def hook_command(agent, event):
-    return f'sleipnir-hermod hook {agent} {event}'
+    return f'sleipnir hermod hook {agent} {event}'
+
+
+def migrate_hooks(value):
+    if isinstance(value, dict):
+        command = value.get('command')
+        if isinstance(command, str) and command.startswith('sleipnir-hermod hook '):
+            value['command'] = command.replace('sleipnir-hermod hook ', 'sleipnir hermod hook ', 1)
+        for child in value.values():
+            migrate_hooks(child)
+    elif isinstance(value, list):
+        for child in value:
+            migrate_hooks(child)
 
 
 def install_hooks(path, agent, events):
     config = json.loads(path.read_text()) if path.exists() else {}
+    migrate_hooks(config)
     hooks = config.setdefault('hooks', {})
     if not isinstance(hooks, dict):
         raise ValueError('hooks must be an object')
@@ -356,6 +370,7 @@ def install_hooks(path, agent, events):
 
 def install_agy_hooks(path):
     config = json.loads(path.read_text()) if path.exists() else {}
+    migrate_hooks(config)
     if not isinstance(config, dict):
         raise ValueError('hooks.json must be an object')
     command = hook_command('agy', 'start')
@@ -397,10 +412,11 @@ def remove_hooks(path, agent):
     if not path.exists():
         return
     config = json.loads(path.read_text())
+    migrate_hooks(config)
     hooks = config.get('hooks') if isinstance(config, dict) else None
     if not isinstance(hooks, dict):
         return
-    prefix = f'sleipnir-hermod hook {agent} '
+    prefix = f'sleipnir hermod hook {agent} '
     changed = False
     for name, entries in list(hooks.items()):
         if not isinstance(entries, list):
@@ -426,7 +442,7 @@ def remove_hooks(path, agent):
 def opencode_plugin_source():
     # OpenCode 2 runs a plugin's server part in one background service outside every terminal, so
     # only the TUI part runs in the process that holds the terminal's token and TTY.
-    return '''// Written by `sleipnir-hermod install`.
+    return '''// Written by `sleipnir hermod install`.
 import { spawn } from "node:child_process"
 
 const POLL_MS = 1000
@@ -441,7 +457,7 @@ function shownSession(api) {
 function report(sessionID, cwd) {
   return new Promise((resolve) => {
     try {
-      const child = spawn("sleipnir-hermod", ["hook", "opencode", "start"], { stdio: ["pipe", "ignore", "ignore"] })
+      const child = spawn("sleipnir", ["hermod", "hook", "opencode", "start"], { stdio: ["pipe", "ignore", "ignore"] })
       child.once("error", () => resolve(false))
       child.once("exit", (code) => resolve(code === 0))
       child.stdin.on("error", () => {})
@@ -514,7 +530,7 @@ def install():
         raise RuntimeError('; '.join(errors))
 
 
-def main():
+def main(argv=None):
     # /usr/local/bin/agy links here, so `agy` always starts through the launcher.
     name = Path(sys.argv[0]).name
     if name in WRAPPED:
@@ -528,7 +544,7 @@ def main():
     run = sub.add_parser('exec')
     run.add_argument('agent', choices=sorted(WRAPPED))
     run.add_argument('args', nargs=argparse.REMAINDER)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == 'hook':
         with contextlib.suppress(Exception):
             handle_hook(args.agent, args.event, sys.stdin.read(1024 * 1024))
