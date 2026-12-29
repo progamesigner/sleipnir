@@ -38,6 +38,11 @@ class AgentTests(unittest.TestCase):
     def installer(self, name, target, url, digest, directory):
         return self.binary(directory / 'bin' / name, target)
 
+    def test_version_match_accepts_a_trailing_period(self):
+        self.assertTrue(a.matches('GitHub Copilot CLI 1.0.129.', '1.0.129'))
+        self.assertFalse(a.matches('GitHub Copilot CLI 1.0.129.', '1.0.12'))
+        self.assertFalse(a.matches('GitHub Copilot CLI 1.0.129.1', '1.0.129'))
+
     def test_update_atomically_selects_candidate_and_keeps_previous(self):
         old = self.binary(self.store / 'versions/agy/1.0/bin/agy', '1.0')
         older = self.binary(self.store / 'versions/agy/0.9/bin/agy', '0.9')

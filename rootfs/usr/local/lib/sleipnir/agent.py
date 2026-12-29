@@ -93,7 +93,7 @@ def version(path):
 
 
 def matches(output, expected):
-    return re.search(r'(?<![\w.])v?' + re.escape(expected) + r'(?![\w.])', output) is not None
+    return re.search(r'(?<![\w.])v?' + re.escape(expected) + r'(?!\w|\.\w)', output) is not None
 
 
 def active(name):
