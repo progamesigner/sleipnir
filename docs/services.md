@@ -16,7 +16,7 @@
 | `tailscale-up` | oneshot | `SLEIPNIR_ENABLE_TAILSCALE` | — |
 | `herdr` | longrun | `SLEIPNIR_ENABLE_HERDR` (default 1) | container exits |
 | `herdr-core` | longrun | `SLEIPNIR_ENABLE_HERDR_CORE` (default 1) | s6 restarts it; its terminals keep running |
-| `moshi` | longrun | `SLEIPNIR_ENABLE_MOSHI` (default 1) | s6 restarts it |
+| `moshi` | longrun | `SLEIPNIR_ENABLE_MOSHI` (public 0, private 1) | s6 restarts it |
 | `osewa` | longrun | `SLEIPNIR_ENABLE_OSEWA` (default 1) | s6 restarts it; its sessions keep running |
 | `code-tunnel` | longrun | `SLEIPNIR_ENABLE_CODE_TUNNEL` (default 0) | s6 restarts it |
 | `rc-agy` | longrun | `SLEIPNIR_ENABLE_RC_AGY` (default 0) | s6 restarts it after 10 seconds; exit status 3 stops it for good |

@@ -36,7 +36,7 @@ build_args=()
 while IFS= read -r selection || [[ -n "$selection" ]]; do
     build_args+=(--build-arg "$selection")
 done < versions
-docker buildx build "${build_args[@]}" --platform linux/amd64,linux/arm64 -t ghcr.io/progamesigner/sleipnir:latest .
+docker buildx build --target public "${build_args[@]}" --platform linux/amd64,linux/arm64 -t ghcr.io/progamesigner/sleipnir:latest .
 ```
 
 Building both platforms on one machine emulates one of them and takes a long time. Drop `--platform` to build only your own. The herdr stage reads an optional `github_token` build secret to authenticate its release lookup (`--secret id=github_token,env=GITHUB_TOKEN`).
@@ -51,7 +51,7 @@ The final stage fails the build when an expected binary is missing from `PATH`.
 
 `publish.yaml` runs on every push to `main`, daily at 12:30 UTC, and on demand. It runs the tests first and publishes nothing if they fail. Then it builds `linux/amd64` and `linux/arm64` on native runners, with a build cache in the registry per platform, provenance and an SBOM. Finally it joins the platforms for each image, tagged `latest`, `sha-<short commit>` and a version of the form `YYYY.MM.DD-r<run number>`.
 
-`public` publishes to `ghcr.io/progamesigner/sleipnir`, and `proprietary` to the private package `ghcr.io/progamesigner/sleipnir-proprietary`; both currently contain the same tools and use the same tags.
+`public` publishes to `ghcr.io/progamesigner/sleipnir`, and `proprietary` to the private package `ghcr.io/progamesigner/sleipnir-proprietary`; both use the same tags.
 
 ## Dependency updates
 

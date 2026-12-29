@@ -52,10 +52,10 @@ docker run -d --name sleipnir --restart unless-stopped \
   -e SLEIPNIR_TAILSCALE_TUN=userspace-networking \
   -e TS_AUTHKEY \
   -e TS_HOSTNAME=sleipnir \
-  ghcr.io/progamesigner/sleipnir:latest
+  ghcr.io/progamesigner/sleipnir-proprietary:latest
 ```
 
-`-e TS_AUTHKEY` passes the variable from your shell, so export it first. Leave out the Tailscale lines to run without it. A restart policy matters because the container exits on purpose when `herdr` or `tailscaled` dies.
+`-e TS_AUTHKEY` passes the variable from your shell, so export it first. Leave out the Tailscale lines to run without it. A restart policy matters because the container exits on purpose when `herdr` or `tailscaled` dies. The private image requires GHCR authentication with a `read:packages` PAT.
 
 The image exposes 24544 (Moshi web client) and 7322 TCP and UDP (osewa).
 

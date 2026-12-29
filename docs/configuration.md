@@ -10,7 +10,7 @@ Set a switch to `1` to run the service and `0` to leave it down. The [service pa
 | --- | --- | --- |
 | `SLEIPNIR_ENABLE_HERDR` | `1` | The classic herdr server. |
 | `SLEIPNIR_ENABLE_HERDR_CORE` | `1` | herdr-core, for the Herdr desktop app and `hc`. |
-| `SLEIPNIR_ENABLE_MOSHI` | `1` | Moshi daemon and web client. |
+| `SLEIPNIR_ENABLE_MOSHI` | `0` public, `1` private | Moshi daemon and web client. |
 | `SLEIPNIR_ENABLE_OSEWA` | `1` | The osewa host server. |
 | `SLEIPNIR_ENABLE_TAILSCALE` | `0` | Tailscale, and connecting the node. |
 | `SLEIPNIR_ENABLE_HERMOD` | `0` | Installs Hermod's hooks, which let herdr-core [resume agent conversations](recovery.md). |

@@ -421,7 +421,6 @@ RUN apt-get update \
 
 COPY --from=s6 /opt/s6/ /
 COPY --from=tailscale /opt/tailscale/ /
-COPY --from=vscode /opt/vscode/ /
 COPY --from=composer /composer /usr/local/bin/composer
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
@@ -430,11 +429,7 @@ COPY --from=kubectl /usr/local/bin/kubectl /usr/local/bin/kubectl
 COPY --from=k9s /usr/local/bin/k9s /usr/local/bin/k9s
 COPY --from=herdr /usr/local/bin/herdr /usr/local/bin/herdr
 COPY --from=herdr-core /usr/local/bin/herdr-core /usr/local/bin/herdr-core
-COPY --from=moshi /usr/local/bin/moshi-hook /usr/local/bin/moshi-hook
 COPY --from=osewa /usr/local/bin/osewa /usr/local/bin/osewa
-COPY --from=rex /opt/rex/usr/bin/ /usr/bin/
-COPY --from=rex /opt/rex/usr/share/terminfo/ /usr/share/terminfo/
-COPY --from=rex /opt/rex/etc/ssh/ssh_config.d/50-rex.conf /etc/ssh/ssh_config.d/50-rex.conf
 COPY --from=skirnir /usr/local/bin/skirnir /usr/local/bin/skirnir
 COPY --from=supercronic /supercronic /usr/local/bin/supercronic
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -446,24 +441,22 @@ COPY --from=lang-node /usr/local/ /usr/local/
 COPY --from=lang-php /usr/local/ /usr/local/
 COPY --from=lang-python /usr/local/ /usr/local/
 COPY --from=lang-rust /usr/local/ /usr/local/
-COPY --from=agent-antigravity-cli /usr/local/share/antigravity-cli /usr/local/share/antigravity-cli
-COPY --from=agent-claude-code /usr/local/share/claude-code /usr/local/share/claude-code
 COPY --from=agent-codex /usr/local/share/codex /usr/local/share/codex
 COPY --from=agent-copilot /usr/local/share/copilot-cli /usr/local/share/copilot-cli
 COPY --from=agent-opencode /usr/local/share/opencode /usr/local/share/opencode
 
 RUN set -eu ; \
-    for directory in antigravity-cli claude-code codex copilot-cli opencode ; do \
+    for directory in codex copilot-cli opencode ; do \
         chown -R ubuntu:ubuntu /usr/local/share/${directory} ; \
     done \
  && ln -s herdr-core /usr/local/bin/hc \
- && for binary in code herdr herdr-core moshi-hook osewa tailscale tailscaled uv uvx ; do \
+ && for binary in herdr herdr-core osewa tailscale tailscaled uv uvx ; do \
         if [ -e /usr/local/bin/${binary} ] ; then chown ubuntu:ubuntu /usr/local/bin/${binary} ; fi ; \
     done \
  && install -d -o ubuntu -g ubuntu -m 0755 /usr/local/agent-cli /usr/local/agent-cli/bin /usr/local/npm /usr/local/npm/bin /usr/local/npm/lib /usr/local/uv /usr/local/uv/bin /usr/local/uv/tools ; \
     export PATH=/usr/local/go/bin:/opt/go/bin:/usr/local/bin:/usr/local/agent-cli/bin:/usr/local/npm/bin:/usr/local/uv/bin:/usr/local/share/antigravity-cli/bin:/usr/local/share/claude-code/bin:/usr/local/share/codex/bin:/usr/local/share/copilot-cli/bin:/usr/local/share/opencode/bin:${PATH} ; \
     missing="" ; \
-    for binary in agy bun cc claude code codex composer copilot cargo deno docker gh go hc herdr herdr-core k9s kubectl make moshi-hook node npm opencode osewa php python3 rex rustc sudo tailscale tailscaled uv uvx ; do \
+    for binary in bun cc codex composer copilot cargo deno docker gh go hc herdr herdr-core k9s kubectl make node npm opencode osewa php python3 rustc sudo tailscale tailscaled uv uvx ; do \
         command -v "${binary}" > /dev/null 2>&1 || missing="${missing} ${binary}" ; \
     done ; \
     if [ -n "${missing}" ] ; then echo "missing binaries:${missing}" >&2 ; exit 1 ; fi ; \
@@ -520,7 +513,7 @@ ENV SLEIPNIR_ENABLE_DOTFILES=0
 ENV SLEIPNIR_ENABLE_HERDR=1
 ENV SLEIPNIR_ENABLE_HERDR_CORE=1
 ENV SLEIPNIR_ENABLE_HERMOD=0
-ENV SLEIPNIR_ENABLE_MOSHI=1
+ENV SLEIPNIR_ENABLE_MOSHI=0
 ENV SLEIPNIR_ENABLE_OSEWA=1
 ENV SLEIPNIR_ENABLE_RC_AGY=0
 ENV SLEIPNIR_ENABLE_RC_CLAUDE=0
@@ -543,3 +536,16 @@ EXPOSE 7322/tcp 7322/udp
 ENTRYPOINT ["/init"]
 
 FROM public AS proprietary
+
+COPY --from=vscode /opt/vscode/ /
+COPY --from=moshi /usr/local/bin/moshi-hook /usr/local/bin/moshi-hook
+COPY --from=rex /opt/rex/usr/bin/ /usr/bin/
+COPY --from=rex /opt/rex/usr/share/terminfo/ /usr/share/terminfo/
+COPY --from=rex /opt/rex/etc/ssh/ssh_config.d/50-rex.conf /etc/ssh/ssh_config.d/50-rex.conf
+COPY --from=agent-antigravity-cli /usr/local/share/antigravity-cli /usr/local/share/antigravity-cli
+COPY --from=agent-claude-code /usr/local/share/claude-code /usr/local/share/claude-code
+
+RUN chown -R ubuntu:ubuntu /usr/local/share/antigravity-cli /usr/local/share/claude-code \
+ && chown ubuntu:ubuntu /usr/local/bin/code /usr/local/bin/moshi-hook
+
+ENV SLEIPNIR_ENABLE_MOSHI=1

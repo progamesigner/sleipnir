@@ -2,7 +2,7 @@
 
 ## Agent CLIs
 
-`claude`, `codex`, `agy`, `copilot` and `opencode` are installed at build time from the [progamesigner/devcontainers](https://github.com/progamesigner/devcontainers) feature installers, the same ones the devcontainers use, so versions and install paths stay consistent between the two. Their entries in `versions` are `latest`, and every published build reinstalls them, so a new image carries the newest CLIs of that day.
+`codex`, `copilot` and `opencode` (plus `claude` and `agy` in the private image) are installed at build time from the [progamesigner/devcontainers](https://github.com/progamesigner/devcontainers) feature installers, the same ones the devcontainers use, so versions and install paths stay consistent between the two. Their entries in `versions` are `latest`, and every published build reinstalls them, so a new image carries the newest CLIs of that day.
 
 `gh` comes from the same feature set. The agents lean on it for anything involving a pull request, and `~/.config/gh` keeps the login, so mount a [volume](deployment.md#volumes) there.
 
