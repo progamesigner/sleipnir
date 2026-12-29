@@ -29,12 +29,19 @@ jobs:
     - version
     env:
       IMAGE_VERSION: ${{ needs.version.outputs.image_version }}
+      IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/${{ matrix.image.name }}
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
+        image:
+        - name: sleipnir
+          target: public
+        - name: sleipnir-proprietary
+          target: proprietary
+        platform: [linux/amd64, linux/arm64]
         include:
         - platform: linux/amd64
           runner: ubuntu-24.04
@@ -70,7 +77,7 @@ jobs:
     - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       id: meta
       with:
-        images: ghcr.io/${{ github.repository }}
+        images: ${{ env.IMAGE_NAME }}
         labels: |
           org.opencontainers.image.authors=Yang Sheng Han <progamesigner@gmail.com>
           org.opencontainers.image.description=One container image that hosts a whole agent fleet
@@ -81,23 +88,24 @@ jobs:
       id: build
       with:
         context: .
+        target: ${{ matrix.image.target }}
         build-args: ${{ steps.versions.outputs.build_args }}
         secrets: |
           github_token=${{ secrets.GITHUB_TOKEN }}
         platforms: ${{ matrix.platform }}
         labels: ${{ steps.meta.outputs.labels }}
-        outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+        outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
         provenance: true
         sbom: true
-        cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-${{ env.PLATFORM_PAIR }}
-        cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-${{ env.PLATFORM_PAIR }},mode=max,ignore-error=true
+        cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache-${{ env.PLATFORM_PAIR }}
+        cache-to: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache-${{ env.PLATFORM_PAIR }},mode=max,ignore-error=true
     - run: |
         mkdir -p "${{ runner.temp }}/digests"
         digest="${{ steps.build.outputs.digest }}"
         touch "${{ runner.temp }}/digests/${digest#sha256:}"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: digests-${{ env.PLATFORM_PAIR }}
+        name: digests-${{ matrix.image.target }}-${{ env.PLATFORM_PAIR }}
         if-no-files-found: error
         path: ${{ runner.temp }}/digests/*
         retention-days: 1
@@ -109,14 +117,22 @@ jobs:
     - version
     env:
       IMAGE_VERSION: ${{ needs.version.outputs.image_version }}
+      IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/${{ matrix.image.name }}
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        image:
+        - name: sleipnir
+          target: public
+        - name: sleipnir-proprietary
+          target: proprietary
     steps:
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         path: ${{ runner.temp }}/digests
-        pattern: digests-*
+        pattern: digests-${{ matrix.image.target }}-*
         merge-multiple: true
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
     - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -127,13 +143,13 @@ jobs:
     - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       id: meta
       with:
-        images: ghcr.io/${{ github.repository }}
+        images: ${{ env.IMAGE_NAME }}
         tags: |
           type=sha,format=short
           type=raw,value=latest
           type=raw,value=${{ env.IMAGE_VERSION }}
     - working-directory: ${{ runner.temp }}/digests
       run: |
-        docker buildx imagetools create --annotation index:org.opencontainers.image.version=${IMAGE_VERSION} $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "${DOCKER_METADATA_OUTPUT_JSON}") $(printf 'ghcr.io/${{ github.repository }}@sha256:%s ' *)
+        docker buildx imagetools create --annotation index:org.opencontainers.image.version=${IMAGE_VERSION} $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "${DOCKER_METADATA_OUTPUT_JSON}") $(printf '${{ env.IMAGE_NAME }}@sha256:%s ' *)
     - run: |
         docker buildx imagetools inspect "$(jq -r '.tags[] | select(contains(":sha-"))' <<< "${DOCKER_METADATA_OUTPUT_JSON}")"

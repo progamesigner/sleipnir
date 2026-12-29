@@ -380,7 +380,7 @@ COPY --from=devcontainers /tmp/devcontainers/features/codex /tmp/devcontainers/f
 
 RUN VERSION="${CODEX_VERSION}" bash /tmp/devcontainers/features/codex/install.sh
 
-FROM devtools
+FROM devtools AS public
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -541,3 +541,5 @@ EXPOSE 24544
 EXPOSE 7322/tcp 7322/udp
 
 ENTRYPOINT ["/init"]
+
+FROM public AS proprietary

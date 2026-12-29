@@ -49,7 +49,9 @@ The final stage fails the build when an expected binary is missing from `PATH`.
 
 ## Publishing
 
-`publish.yaml` runs on every push to `main`, daily at 12:30 UTC, and on demand. It runs the tests first and publishes nothing if they fail. Then it builds `linux/amd64` and `linux/arm64` on native runners, with a build cache in the registry per platform, provenance and an SBOM. Finally it joins the two into one image tagged `latest`, `sha-<short commit>` and a version of the form `YYYY.MM.DD-r<run number>`.
+`publish.yaml` runs on every push to `main`, daily at 12:30 UTC, and on demand. It runs the tests first and publishes nothing if they fail. Then it builds `linux/amd64` and `linux/arm64` on native runners, with a build cache in the registry per platform, provenance and an SBOM. Finally it joins the platforms for each image, tagged `latest`, `sha-<short commit>` and a version of the form `YYYY.MM.DD-r<run number>`.
+
+`public` publishes to `ghcr.io/progamesigner/sleipnir`, and `proprietary` to the private package `ghcr.io/progamesigner/sleipnir-proprietary`; both currently contain the same tools and use the same tags.
 
 ## Dependency updates
 
