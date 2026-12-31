@@ -19,7 +19,6 @@ type SourceKind = Literal[
     'go',
     'node',
     'rust',
-    'npm',
 ]
 type UpdatePolicy = Literal['major', 'series']
 type Version = tuple[int, int, int, int]
@@ -106,10 +105,6 @@ class NodeResponse(TypedDict):
 class GoResponse(TypedDict):
     version: str
     stable: bool
-
-
-class NpmResponse(TypedDict):
-    version: str
 
 
 class VersionResponse(TypedDict):
@@ -347,34 +342,6 @@ CATALOG: list[Dependency] = [
         prefix='',
         policy='major',
     ),
-    Dependency(
-        name='COPILOT_VERSION',
-        kind='releases',
-        source='github/copilot-cli',
-        prefix='v',
-        policy='major',
-    ),
-    Dependency(
-        name='OPENCODE_VERSION',
-        kind='releases',
-        source='anomalyco/opencode',
-        prefix='v',
-        policy='major',
-    ),
-    Dependency(
-        name='CLAUDE_CODE_VERSION',
-        kind='npm',
-        source='@anthropic-ai/claude-code',
-        prefix='',
-        policy='major',
-    ),
-    Dependency(
-        name='CODEX_VERSION',
-        kind='npm',
-        source='@openai/codex',
-        prefix='',
-        policy='major',
-    ),
 ]
 AGENT_LATEST: set[str] = {
     'ANTIGRAVITY_CLI_VERSION',
@@ -537,19 +504,6 @@ def candidates(
             'rust'
         ]['version'].split()[0]
         records = [{'version': value, 'notes': '', 'url': 'https://releases.rs/'}]
-    elif kind == 'npm':
-        package = fetch_json(
-            token,
-            f'https://registry.npmjs.org/{quote(source, safe="")}/latest',
-            NpmResponse,
-        )
-        records = [
-            {
-                'version': package['version'],
-                'notes': '',
-                'url': f'https://www.npmjs.com/package/{source}/v/{package["version"]}',
-            }
-        ]
     elif kind == 'json':
         value = fetch_json(token, source, VersionResponse)['version']
         records = [{'version': value.removeprefix(prefix), 'notes': '', 'url': source}]
