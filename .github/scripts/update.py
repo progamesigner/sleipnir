@@ -201,9 +201,23 @@ CATALOG: list[Dependency] = [
         policy='major',
     ),
     Dependency(
+        name='LOFN_VERSION',
+        kind='releases',
+        source='progamesigner/lofn',
+        prefix='v',
+        policy='major',
+    ),
+    Dependency(
         name='SKIRNIR_VERSION',
         kind='releases',
         source='progamesigner/skirnir',
+        prefix='v',
+        policy='major',
+    ),
+    Dependency(
+        name='SYN_VERSION',
+        kind='releases',
+        source='progamesigner/syn',
         prefix='v',
         policy='major',
     ),

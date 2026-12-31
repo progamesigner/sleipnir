@@ -34,6 +34,8 @@ The image has what an agent reaches for when a repository does not build on the 
 
 Both use `/home/ubuntu/.kube/config`, or `KUBECONFIG`. Mount a populated kubeconfig directory together with the certificates it references, or use a self-contained kubeconfig. Exec-based authentication also needs its credential helper in the image. Helm and Kustomize are not installed.
 
+The image includes `lofn` and `syn` on `PATH` for kubectl credential plugins. To keep the enrolment in `~/.kube/syn/` across container replacements, mount a [persistent volume](deployment.md#volumes) at `/home/ubuntu/.kube` or `/home/ubuntu`.
+
 `KUBECTL_VERSION` in `versions` pins the Kubernetes client. [Dependency updates](building.md#dependency-updates) stay within its minor series, so change the pin yourself when you upgrade the cluster.
 
 ## Update a CLI without rebuilding

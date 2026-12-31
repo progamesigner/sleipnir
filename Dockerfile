@@ -44,6 +44,24 @@ RUN case "${TARGETARCH}" in \
  && tar -C /opt/s6 -Jxpf /tmp/s6-arch.tar.xz \
  && rm -f /tmp/s6-noarch.tar.xz /tmp/s6-arch.tar.xz
 
+FROM fetcher AS lofn
+
+ARG TARGETARCH
+
+ARG LOFN_VERSION=none
+
+RUN case "${TARGETARCH}" in \
+        amd64|arm64) ;; \
+        *) echo "unsupported architecture: ${TARGETARCH}" >&2 ; exit 1 ;; \
+    esac \
+ && cd /tmp \
+ && curl -fsSL -o SHA256SUMS https://github.com/progamesigner/lofn/releases/download/v${LOFN_VERSION}/SHA256SUMS \
+ && curl -fsSL -o lofn_v${LOFN_VERSION}_linux_${TARGETARCH} https://github.com/progamesigner/lofn/releases/download/v${LOFN_VERSION}/lofn_v${LOFN_VERSION}_linux_${TARGETARCH} \
+ && grep "  lofn_v${LOFN_VERSION}_linux_${TARGETARCH}\$" SHA256SUMS | sha256sum --check --strict - \
+ && install -D -m 0755 lofn_v${LOFN_VERSION}_linux_${TARGETARCH} /usr/local/bin/lofn \
+ && /usr/local/bin/lofn version \
+ && rm -f SHA256SUMS lofn_v${LOFN_VERSION}_linux_${TARGETARCH}
+
 FROM fetcher AS skirnir
 
 ARG TARGETARCH
@@ -61,6 +79,24 @@ RUN case "${TARGETARCH}" in \
  && install -D -m 0755 skirnir_v${SKIRNIR_VERSION}_linux_${TARGETARCH} /usr/local/bin/skirnir \
  && /usr/local/bin/skirnir version \
  && rm -f SHA256SUMS skirnir_v${SKIRNIR_VERSION}_linux_${TARGETARCH}
+
+FROM fetcher AS syn
+
+ARG TARGETARCH
+
+ARG SYN_VERSION=none
+
+RUN case "${TARGETARCH}" in \
+        amd64|arm64) ;; \
+        *) echo "unsupported architecture: ${TARGETARCH}" >&2 ; exit 1 ;; \
+    esac \
+ && cd /tmp \
+ && curl -fsSL -o SHA256SUMS https://github.com/progamesigner/syn/releases/download/v${SYN_VERSION}/SHA256SUMS \
+ && curl -fsSL -o syn_v${SYN_VERSION}_linux_${TARGETARCH} https://github.com/progamesigner/syn/releases/download/v${SYN_VERSION}/syn_v${SYN_VERSION}_linux_${TARGETARCH} \
+ && grep "  syn_v${SYN_VERSION}_linux_${TARGETARCH}\$" SHA256SUMS | sha256sum --check --strict - \
+ && install -D -m 0755 syn_v${SYN_VERSION}_linux_${TARGETARCH} /usr/local/bin/syn \
+ && /usr/local/bin/syn version \
+ && rm -f SHA256SUMS syn_v${SYN_VERSION}_linux_${TARGETARCH}
 
 FROM fetcher AS supercronic
 
@@ -430,7 +466,9 @@ COPY --from=k9s /usr/local/bin/k9s /usr/local/bin/k9s
 COPY --from=herdr /usr/local/bin/herdr /usr/local/bin/herdr
 COPY --from=herdr-core /usr/local/bin/herdr-core /usr/local/bin/herdr-core
 COPY --from=osewa /usr/local/bin/osewa /usr/local/bin/osewa
+COPY --from=lofn /usr/local/bin/lofn /usr/local/bin/lofn
 COPY --from=skirnir /usr/local/bin/skirnir /usr/local/bin/skirnir
+COPY --from=syn /usr/local/bin/syn /usr/local/bin/syn
 COPY --from=supercronic /supercronic /usr/local/bin/supercronic
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=lang-bun /usr/local/bin/bun /usr/local/bin/bun
