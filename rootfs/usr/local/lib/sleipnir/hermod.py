@@ -531,10 +531,6 @@ def install():
 
 
 def main(argv=None):
-    # /usr/local/bin/agy links here, so `agy` always starts through the launcher.
-    name = Path(sys.argv[0]).name
-    if name in WRAPPED:
-        return exec_agent([name, *sys.argv[1:]])
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('install')
