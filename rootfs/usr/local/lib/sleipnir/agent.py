@@ -1,6 +1,7 @@
 """Install agent updates on a volume without changing the image's copies."""
 import argparse
 import base64
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -133,9 +134,10 @@ def update_one(name):
         raise ValueError('invalid release version')
     link = ROOT / 'bin' / name
     current = active(name)
-    if current and matches(version(current), target):
-        print(f'{name}: already at {target}')
-        return False
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        if current and matches(version(current), target):
+            print(f'{name}: already at {target}')
+            return False
     versions = ROOT / 'versions' / name
     versions.mkdir(parents=True, exist_ok=True)
     previous = link.resolve() if link.is_symlink() else None

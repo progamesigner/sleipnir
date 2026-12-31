@@ -85,6 +85,15 @@ class AgentTests(unittest.TestCase):
             self.assertFalse(a.update_one('agy'))
             install.assert_not_called()
 
+    def test_update_replaces_a_broken_cli(self):
+        broken = self.binary(self.store / 'versions/agy/1.0/bin/agy', '1.0', code=1)
+        link = self.store / 'bin/agy'
+        link.symlink_to(broken)
+        with patch.object(a, 'release', return_value=('1.2.3', None, None)), \
+                patch.object(a, 'install_version', side_effect=self.installer):
+            self.assertTrue(a.update_one('agy'))
+        self.assertEqual(link.resolve(), self.store / 'versions/agy/1.2.3/bin/agy')
+
     def test_failed_candidate_preserves_link_and_versions(self):
         old = self.binary(self.store / 'versions/agy/1.0/bin/agy', '1.0')
         link = self.store / 'bin/agy'
