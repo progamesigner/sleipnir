@@ -85,7 +85,7 @@ If browsers reach the Moshi web client under a hostname, such as an Ingress host
 
 `/usr/local/bin/sleipnir healthcheck` takes one argument, `live` or `ready`. It uses Python, coreutils and curl already in the image. Run it as root with the container's environment, which is what an exec probe does; as `ubuntu` it cannot read s6's service state.
 
-`live` checks the s6 process status of the enabled `herdr`, `herdr-core` and `tailscaled` services, and queries Tailscale's LocalAPI with a 3-second request deadline. Disabled services are skipped. Each check is bounded, so allow 10 seconds for the exec probe. This catches an unresponsive daemon even when its PID and socket remain.
+`live` checks the s6 process status of the enabled `herdr`, `herdr-core` and `tailscaled` services, and queries Tailscale's LocalAPI with a 3-second request deadline. Disabled services are skipped. Each check is bounded, so allow 10 seconds for the exec probe. This catches a `tailscaled` that stops answering even when its PID and socket remain. For `herdr-core` it sees only the monitor that starts the core, so both probes still pass when the core cannot start or does not answer. Restarting the container for that would end the agents that are still running.
 
 `ready` additionally requires `moshi` and `osewa` to be up, a connection to the configured Moshi listener, and Tailscale's `Running` state with an assigned address. A broken Moshi or osewa, or a login or device approval failure, leaves the container alive but not ready.
 
