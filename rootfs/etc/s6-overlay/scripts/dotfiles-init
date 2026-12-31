@@ -1,6 +1,7 @@
 #!/command/with-contenv sh
 
 set -eu
+trap '[ $? -eq 0 ] || echo "sleipnir: dotfiles-init failed, starting without dotfiles" >&2; exit 0' EXIT
 
 [ "${SLEIPNIR_ENABLE_DOTFILES:-0}" = "1" ] || exit 0
 

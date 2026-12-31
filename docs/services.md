@@ -7,7 +7,7 @@
 | Service | Type | Enabled by | If it dies |
 | --- | --- | --- | --- |
 | `sleipnir-init` | oneshot | always | — |
-| `dotfiles-init` | oneshot | `SLEIPNIR_ENABLE_DOTFILES` (default 0) | dependent agent services do not start |
+| `dotfiles-init` | oneshot | `SLEIPNIR_ENABLE_DOTFILES` (default 0) | it logs a line; services start without the dotfiles |
 | `permissions-init` | oneshot | always | dependent agent services do not start |
 | `gpg-unlock` | oneshot | passphrase files in `/run/secrets/gpg` | that key stays locked; agent services still start. If the agent it started dies later, the next `gpg` call starts a new one and keys stay locked until the container restarts |
 | `ssh-agent` | longrun | always | s6 restarts it; `ssh-unlock` does not run again, so keys stay out until the container restarts |
@@ -38,7 +38,7 @@ When `herdr` or `tailscaled` exits unexpectedly, its finish script records exit 
 
 `sleipnir-init` creates the writable directories listed under [volumes](deployment.md#volumes) and corrects their ownership. It also links `~/.claude.json` to `~/.claude/.claude.json` so Claude Code's account file sits on the `.claude` volume, restores the [machine ID](recovery.md#the-machine-id), and moves `TS_AUTHKEY` to a file only root can read.
 
-`dotfiles-init` runs only with `SLEIPNIR_ENABLE_DOTFILES=1`. It empties `/home/ubuntu/.dotfiles` at every start, so do not keep edits there. Then it clones `DOTFILES_REPOSITORY` into that directory and runs `DOTFILES_INSTALL_SCRIPT` from it as `ubuntu`. The script path must be relative and stay inside the repository. Afterwards, if `gh` is signed in and Git has no credential helper configured, it runs `gh auth setup-git` so Git over HTTPS uses the `gh` login. A failed clone or install script keeps the services that depend on this step from starting.
+`dotfiles-init` runs only with `SLEIPNIR_ENABLE_DOTFILES=1`. It empties `/home/ubuntu/.dotfiles` at every start, so do not keep edits there. Then it clones `DOTFILES_REPOSITORY` into that directory and runs `DOTFILES_INSTALL_SCRIPT` from it as `ubuntu`. The script path must be relative and stay inside the repository. Afterwards, if `gh` is signed in and Git has no credential helper configured, it runs `gh auth setup-git` so Git over HTTPS uses the `gh` login. If the clone or the install script fails, it logs a line and the services start without the dotfiles, until the container restarts.
 
 `permissions-init` runs after `dotfiles-init` and re-tightens `~/.gnupg`, `~/.ssh` and `~/.config/osewa`. The [key page](keys.md#permissions-on-key-directories) says why.
 
