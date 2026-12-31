@@ -55,7 +55,7 @@ Mount `/usr/local/agent-cli` on a volume to keep updates across container replac
 
 `PATH` puts `/home/ubuntu/.local/bin` ahead of `/usr/local/bin`, then `/usr/local/agent-cli/bin` ahead of the image agent directories in `/usr/local/share`. The `agy` wrapper in `/usr/local/bin` delegates to the first other `agy` on `PATH`. Status shows that selected executable, its source (`pvc`, `image` or `override`), and its version.
 
-For other tools, `ubuntu` owns the image's copies of `code`, `herdr`, `herdr-core`, `moshi-hook`, `osewa`, `tailscale`, `tailscaled`, `uv` and `uvx`, as well as the agent CLI directories. So `herdr update`, `moshi-hook update` and the like all work from inside the container. Whether an update survives a restart depends on where that tool installs:
+For other tools, `ubuntu` owns the image's copies of `code`, `herdr`, `herdr-core`, `moshi-hook`, `osewa`, `tailscale`, `tailscaled`, `uv` and `uvx`, as well as the agent CLI directories. So `herdr update`, `moshi-hook update` and the like all work from inside the container. Do not use `herdr update --handoff` while the `herdr` service is on: the container stops when the server that s6 started exits. Whether an update survives a restart depends on where that tool installs:
 
 - Into `~/.local/bin`: it persists when that path is on a volume.
 - In place over `/usr/local/bin` or `/usr/local/share`: it is lost on restart, and the image's version is back.
