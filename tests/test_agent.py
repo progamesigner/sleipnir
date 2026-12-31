@@ -5,6 +5,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -61,6 +62,20 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(old.exists())
         self.assertFalse(older.exists())
         self.assertFalse(list((self.store / 'versions/agy').glob('.install-*')))
+
+    def test_update_keeps_a_version_that_is_still_running(self):
+        running = self.store / 'versions/agy/0.9/bin/helper'
+        running.parent.mkdir(parents=True)
+        shutil.copy('/usr/bin/python3', running)
+        process = subprocess.Popen([running, '-S', '-c', 'import sys; sys.stdin.read()'], stdin=subprocess.PIPE,
+                                   env={'PYTHONHOME': '/usr'})
+        with patch.object(a, 'install_version', side_effect=self.installer):
+            with process, patch.object(a, 'release', return_value=('1.0', None, None)):
+                a.update_one('agy')
+                self.assertTrue(running.exists())
+            with patch.object(a, 'release', return_value=('1.1', None, None)):
+                a.update_one('agy')
+            self.assertFalse(running.exists())
 
     def test_latest_skips_download_and_preserves_previous(self):
         old = self.binary(self.store / 'versions/agy/1.2.3/bin/agy')

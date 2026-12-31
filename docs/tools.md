@@ -47,7 +47,7 @@ sleipnir agent reset claude
 sleipnir agent reset all
 ```
 
-Updates go into `/usr/local/agent-cli/versions/<cli>/<version>/`. A lock serializes updates and resets. Each candidate must pass `--version` before an atomic symlink swap in `/usr/local/agent-cli/bin`. Updates keep the active and previous versions and prune older copies. A failed CLI keeps its old link; the command continues with the others and exits nonzero if any failed. Hermod hooks are refreshed after any update. A CLI already at the latest version needs no download.
+Updates go into `/usr/local/agent-cli/versions/<cli>/<version>/`. A lock serializes updates and resets. Each candidate must pass `--version` before an atomic symlink swap in `/usr/local/agent-cli/bin`. Updates keep the active and previous versions and any version a running agent still uses, and prune older copies. A failed CLI keeps its old link; the command continues with the others and exits nonzero if any failed. Hermod hooks are refreshed after any update. A CLI already at the latest version needs no download.
 
 The updater uses the same sources as the image installers: npm for Claude and Codex, the official Antigravity manifest, GitHub releases for Copilot, and OpenCode's update API with npm fallback. Antigravity and OpenCode downloads are checked against their published SHA512; npm verifies its package integrity. Copilot's installer source provides no SHA512 check.
 

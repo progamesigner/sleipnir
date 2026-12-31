@@ -154,8 +154,11 @@ def update_one(name):
         keep = {destination}
         if previous and previous.is_relative_to(versions):
             keep.add(versions / previous.relative_to(versions).parts[0])
+        # A running agent starts its helpers from its own version directory.
+        running = [os.path.realpath(exe) for exe in Path('/proc').glob('[0-9]*/exe')]
         for old in versions.iterdir():
-            if old.is_dir() and old not in keep and old != staging:
+            if old.is_dir() and old not in keep and old != staging \
+                    and not any(exe.startswith(f'{old}/') for exe in running):
                 shutil.rmtree(old)
         with tempfile.TemporaryDirectory(prefix='.' + name + '-', dir=ROOT / 'bin') as links:
             temporary_link = Path(links) / name
