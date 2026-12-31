@@ -23,7 +23,7 @@ ssh ubuntu@<TS_HOSTNAME>
 
 `tailscale-up` runs `tailscale up` with `--ssh`, `--hostname`, `--accept-dns=false` and `--accept-routes=false`. When `TS_AUTHKEY` is empty it logs a line and skips `tailscale up`, so the daemon runs with whatever state it already has.
 
-Only `tailscale-up` reads the auth key, as root. `sleipnir-init` makes the copy of it that s6 saved readable by root alone, which keeps it from `ubuntu` and from agent sandboxes, and SSH sessions do not receive it.
+Only `tailscale-up` reads the auth key, as root. `sleipnir-init` moves it out of the environment that s6 gives the services into `/run/s6/ts-authkey`, which only root can read. Services, their agents and SSH sessions do not receive it. A shell opened with `docker exec` or `kubectl exec` still does, because the runtime gives it the container's own environment.
 
 ## Networking mode
 
@@ -72,7 +72,7 @@ The image therefore appends to `/etc/zsh/zshenv`:
 
 - `LANG` and `LC_ALL` from build time, for every zsh that lacks them.
 - The image's `PATH`, for SSH sessions only.
-- For SSH sessions, every variable s6 saved at boot in `/run/s6/basedir/env` that the session does not already set. It skips `PWD`, `HOME`, `SHELL`, `PATH`, `S6_KEEP_ENV` and `TS_AUTHKEY`. Values set by the session, or later in `~/.zshenv`, win.
+- For SSH sessions, every variable s6 saved at boot in `/run/s6/container_environment` that the session does not already set. It skips `PWD`, `HOME`, `SHELL` and `PATH`. Values set by the session, or later in `~/.zshenv`, win.
 
 Commands run over Tailscale SSH then resolve `herdr-core` and the other tools the same way the services do. The `herdr-core` service exists for a related reason: without it, the app's first `ssh … herdr-core connect` would start a core itself, inside that SSH session.
 

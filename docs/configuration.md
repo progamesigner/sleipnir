@@ -1,6 +1,6 @@
 # Configuration reference
 
-Sleipnir is configured with environment variables on the container. s6 passes them to every service (`S6_KEEP_ENV=1`), and [SSH sessions](tailscale.md#what-an-ssh-sessions-environment-contains) get them too, except `TS_AUTHKEY`.
+Sleipnir is configured with environment variables on the container. s6 passes them to every service, and [SSH sessions](tailscale.md#what-an-ssh-sessions-environment-contains) get them too. Neither gets `TS_AUTHKEY`.
 
 ## Service switches
 

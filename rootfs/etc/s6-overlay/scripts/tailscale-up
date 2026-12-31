@@ -2,7 +2,7 @@
 
 [ "${SLEIPNIR_ENABLE_TAILSCALE:-0}" = "1" ] || exit 0
 
-if [ -z "${TS_AUTHKEY}" ] ; then
+if [ ! -s /run/s6/ts-authkey ] ; then
     echo "sleipnir: TS_AUTHKEY is empty, skipping 'tailscale up'" >&2
     exit 0
 fi
@@ -13,9 +13,9 @@ while [ ! -S /run/tailscale/tailscaled.sock ] && [ "${i}" -lt 60 ] ; do
     i=$((i + 1))
 done
 
-exec s6-setuidgid ubuntu tailscale --socket=/run/tailscale/tailscaled.sock up \
+exec tailscale --socket=/run/tailscale/tailscaled.sock up \
     --accept-dns=false \
     --accept-routes=false \
-    --authkey="${TS_AUTHKEY}" \
+    --auth-key=file:/run/s6/ts-authkey \
     --hostname="${TS_HOSTNAME:-sleipnir}" \
     --ssh

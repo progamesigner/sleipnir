@@ -36,7 +36,7 @@ When `herdr` or `tailscaled` exits unexpectedly, its finish script records exit 
 
 ## Startup steps
 
-`sleipnir-init` creates the writable directories listed under [volumes](deployment.md#volumes) and corrects their ownership. It also links `~/.claude.json` to `~/.claude/.claude.json` so Claude Code's account file sits on the `.claude` volume, restores the [machine ID](recovery.md#the-machine-id), and makes the saved copy of `TS_AUTHKEY` readable only by root.
+`sleipnir-init` creates the writable directories listed under [volumes](deployment.md#volumes) and corrects their ownership. It also links `~/.claude.json` to `~/.claude/.claude.json` so Claude Code's account file sits on the `.claude` volume, restores the [machine ID](recovery.md#the-machine-id), and moves `TS_AUTHKEY` to a file only root can read.
 
 `dotfiles-init` runs only with `SLEIPNIR_ENABLE_DOTFILES=1`. It empties `/home/ubuntu/.dotfiles` at every start, so do not keep edits there. Then it clones `DOTFILES_REPOSITORY` into that directory and runs `DOTFILES_INSTALL_SCRIPT` from it as `ubuntu`. The script path must be relative and stay inside the repository. Afterwards, if `gh` is signed in and Git has no credential helper configured, it runs `gh auth setup-git` so Git over HTTPS uses the `gh` login. A failed clone or install script keeps the services that depend on this step from starting.
 

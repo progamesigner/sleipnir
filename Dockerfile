@@ -486,10 +486,10 @@ RUN printf '%s\n' \
         "export LANG=\"\${LANG:-${LANG}}\" LC_ALL=\"\${LC_ALL:-${LC_ALL}}\"" \
         "[[ -n \$SSH_CONNECTION && :\$PATH: != *:/command:* ]] && export PATH=\"${PATH}\"" \
         '# Sleipnir: the pod environment s6 saved at boot, for variables the SSH session lacks' \
-        'if [[ -n $SSH_CONNECTION && -d /run/s6/basedir/env ]]; then' \
-        '    for _sleipnir_f in /run/s6/basedir/env/*(N.r); do' \
+        'if [[ -n $SSH_CONNECTION && -d /run/s6/container_environment ]]; then' \
+        '    for _sleipnir_f in /run/s6/container_environment/*(N.r); do' \
         '        _sleipnir_n=${_sleipnir_f:t}' \
-        '        case $_sleipnir_n in PWD|HOME|SHELL|PATH|S6_KEEP_ENV|TS_AUTHKEY) continue ;; esac' \
+        '        case $_sleipnir_n in PWD|HOME|SHELL|PATH) continue ;; esac' \
         '        [[ -n ${(P)_sleipnir_n+x} ]] || export "$_sleipnir_n=$(<$_sleipnir_f)"' \
         '    done' \
         '    unset _sleipnir_f _sleipnir_n' \
@@ -502,7 +502,6 @@ ENV GOPATH=/opt/go
 ENV GOROOT=/usr/local/go
 
 ENV NPM_CONFIG_PREFIX=/usr/local/npm
-ENV S6_KEEP_ENV=1
 ENV SLEIPNIR_WORKSPACE=/home/ubuntu/workspaces
 ENV TS_STATE_DIR=/var/lib/tailscale
 ENV UV_TOOL_BIN_DIR=/usr/local/uv/bin
