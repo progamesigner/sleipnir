@@ -77,4 +77,4 @@ if ! grep -Eqx '[0-9a-f]{32}' "${machine_id}" 2>/dev/null; then
     chown ubuntu:ubuntu "${machine_id}"
 fi
 cat "${machine_id}" > /etc/machine-id
-[ -d /var/lib/dbus ] && cat "${machine_id}" > /var/lib/dbus/machine-id
+[ ! -d /var/lib/dbus ] || cat "${machine_id}" > /var/lib/dbus/machine-id
