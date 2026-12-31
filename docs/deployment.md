@@ -47,6 +47,7 @@ One named volume over the whole home directory covers every `/home/ubuntu` row i
 docker run -d --name sleipnir --restart unless-stopped \
   -p 127.0.0.1:24544:24544 \
   -v sleipnir-home:/home/ubuntu \
+  -v sleipnir-agent-cli:/usr/local/agent-cli \
   -v sleipnir-tailscale:/var/lib/tailscale \
   -e SLEIPNIR_ENABLE_TAILSCALE=1 \
   -e SLEIPNIR_TAILSCALE_TUN=userspace-networking \
