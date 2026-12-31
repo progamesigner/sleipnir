@@ -21,7 +21,7 @@ Then approve the node, or use a pre-approved tagged auth key, and connect:
 ssh ubuntu@<TS_HOSTNAME>
 ```
 
-`tailscale-up` runs `tailscale up` with `--ssh`, `--hostname`, `--accept-dns=false` and `--accept-routes=false`. When `TS_AUTHKEY` is empty it logs a line and skips `tailscale up`, so the daemon runs with whatever state it already has.
+`tailscale-up` runs `tailscale up` with `--ssh`, `--hostname`, `--accept-dns=false` and `--accept-routes=false`. When `TS_AUTHKEY` is empty it logs a line and skips `tailscale up`, so the daemon runs with whatever state it already has. It waits at most 60 seconds for the node to connect, because a stop of the container waits for it. After that it logs the timeout, and `tailscaled` keeps trying with the key it was given.
 
 Only `tailscale-up` reads the auth key, as root. `sleipnir-init` moves it out of the environment that s6 gives the services into `/run/s6/ts-authkey`, which only root can read. Services, their agents and SSH sessions do not receive it. A shell opened with `docker exec` or `kubectl exec` still does, because the runtime gives it the container's own environment.
 

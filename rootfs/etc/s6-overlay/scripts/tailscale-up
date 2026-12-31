@@ -18,4 +18,5 @@ exec tailscale --socket=/run/tailscale/tailscaled.sock up \
     --accept-routes=false \
     --auth-key=file:/run/s6/ts-authkey \
     --hostname="${TS_HOSTNAME:-sleipnir}" \
-    --ssh
+    --ssh \
+    --timeout=60s

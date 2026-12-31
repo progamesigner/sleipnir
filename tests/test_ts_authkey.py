@@ -58,6 +58,7 @@ class TsAuthkeyTests(unittest.TestCase):
         self.key.write_text("secret")
         output = self.run_tailscale_up().stdout
         self.assertIn(f"--auth-key=file:{self.key}", output)
+        self.assertIn("--timeout=60s", output)
         self.assertNotIn("as ubuntu", output)
         self.assertNotIn("secret", output)
 
