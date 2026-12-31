@@ -35,6 +35,8 @@ def main(argv=None):
                                    ('tailscaled', 'TAILSCALE', '0')):
             if os.environ.get('SLEIPNIR_ENABLE_' + key, default) != '1':
                 continue
+            if args[0] == 'live' and name in ('moshi', 'osewa'):
+                continue
             check_service(name)
             if name == 'moshi':
                 host, _, port = os.environ.get('MOSHI_LISTEN', '0.0.0.0:24544').rpartition(':')

@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,9 +105,9 @@ class HealthcheckTests(unittest.TestCase):
     def test_osewa_service(self):
         self.env["SLEIPNIR_ENABLE_TAILSCALE"] = "0"
         self.env.pop("SLEIPNIR_ENABLE_OSEWA")
-        self.assertEqual(self.run_check().returncode, 0)
+        self.assertEqual(self.run_check("ready").returncode, 0)
         self.env["TEST_SERVICE_UP"] = "false"
-        result = self.run_check()
+        result = self.run_check("ready")
         self.assertEqual(result.returncode, 1)
         self.assertIn("osewa is down", result.stderr)
 
@@ -116,9 +117,18 @@ class HealthcheckTests(unittest.TestCase):
             server.bind(("127.0.0.1", 0))
             server.listen()
             self.env["MOSHI_LISTEN"] = "0.0.0.0:" + str(server.getsockname()[1])
-            result = self.run_check()
+            result = self.run_check("ready")
             self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.run_check().returncode, 1)
+        self.assertEqual(self.run_check("ready").returncode, 1)
+
+    def test_moshi_or_osewa_down_does_not_restart(self):
+        self.env.update(SLEIPNIR_ENABLE_TAILSCALE="0", TEST_SERVICE_UP="false")
+        for service in ("MOSHI", "OSEWA"):
+            with self.subTest(service=service):
+                env = {**self.env, "SLEIPNIR_ENABLE_" + service: "1"}
+                with patch.object(self, "env", env):
+                    self.assertEqual(self.run_check().returncode, 0)
+                    self.assertEqual(self.run_check("ready").returncode, 1)
 
     def test_moshi_ipv6_wildcard(self):
         self.env.update(SLEIPNIR_ENABLE_TAILSCALE="0", SLEIPNIR_ENABLE_MOSHI="1")
@@ -126,7 +136,7 @@ class HealthcheckTests(unittest.TestCase):
             server.bind(("::1", 0))
             server.listen()
             self.env["MOSHI_LISTEN"] = "[::]:" + str(server.getsockname()[1])
-            result = self.run_check()
+            result = self.run_check("ready")
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_api_error_and_timeout(self):
