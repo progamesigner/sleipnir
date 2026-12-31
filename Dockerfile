@@ -323,6 +323,7 @@ COPY --from=devcontainers /tmp/devcontainers/features/rust /tmp/devcontainers/fe
 
 RUN sed -i \
         -e 's#RUST_COMPONENTS=\$(cat /tmp/rust/components)#RUST_COMPONENTS=$(grep -vE "^rust-docs(-json-preview)?$|^llvm-tools-preview$" /tmp/rust/components)#' \
+        -e 's#-C /usr/local/lib/rustlib/src/rust --strip-components=1#& rustc-${RUST_VERSION}-src/library#' \
         /tmp/devcontainers/features/rust/install.sh \
  && VERSION="${RUST_VERSION}" bash /tmp/devcontainers/features/rust/install.sh
 
@@ -420,19 +421,19 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=s6 /opt/s6/ /
-COPY --from=tailscale /opt/tailscale/ /
+COPY --chown=ubuntu:ubuntu --from=tailscale /opt/tailscale/usr/local/bin/tailscale /opt/tailscale/usr/local/bin/tailscaled /usr/local/bin/
 COPY --from=composer /composer /usr/local/bin/composer
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 COPY --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
 COPY --from=kubectl /usr/local/bin/kubectl /usr/local/bin/kubectl
 COPY --from=k9s /usr/local/bin/k9s /usr/local/bin/k9s
-COPY --from=herdr /usr/local/bin/herdr /usr/local/bin/herdr
-COPY --from=herdr-core /usr/local/bin/herdr-core /usr/local/bin/herdr-core
-COPY --from=osewa /usr/local/bin/osewa /usr/local/bin/osewa
+COPY --chown=ubuntu:ubuntu --from=herdr /usr/local/bin/herdr /usr/local/bin/herdr
+COPY --chown=ubuntu:ubuntu --from=herdr-core /usr/local/bin/herdr-core /usr/local/bin/herdr-core
+COPY --chown=ubuntu:ubuntu --from=osewa /usr/local/bin/osewa /usr/local/bin/osewa
 COPY --from=skirnir /usr/local/bin/skirnir /usr/local/bin/skirnir
 COPY --from=supercronic /supercronic /usr/local/bin/supercronic
-COPY --from=uv /uv /uvx /usr/local/bin/
+COPY --chown=ubuntu:ubuntu --from=uv /uv /uvx /usr/local/bin/
 COPY --from=lang-bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=lang-deno /usr/local/bin/deno /usr/local/bin/deno
 COPY --from=lang-go /usr/local/go /usr/local/go
@@ -441,18 +442,12 @@ COPY --from=lang-node /usr/local/ /usr/local/
 COPY --from=lang-php /usr/local/ /usr/local/
 COPY --from=lang-python /usr/local/ /usr/local/
 COPY --from=lang-rust /usr/local/ /usr/local/
-COPY --from=agent-codex /usr/local/share/codex /usr/local/share/codex
-COPY --from=agent-copilot /usr/local/share/copilot-cli /usr/local/share/copilot-cli
-COPY --from=agent-opencode /usr/local/share/opencode /usr/local/share/opencode
+COPY --chown=ubuntu:ubuntu --from=agent-codex /usr/local/share/codex /usr/local/share/codex
+COPY --chown=ubuntu:ubuntu --from=agent-copilot /usr/local/share/copilot-cli /usr/local/share/copilot-cli
+COPY --chown=ubuntu:ubuntu --from=agent-opencode /usr/local/share/opencode /usr/local/share/opencode
 
 RUN set -eu ; \
-    for directory in codex copilot-cli opencode ; do \
-        chown -R ubuntu:ubuntu /usr/local/share/${directory} ; \
-    done \
- && ln -s herdr-core /usr/local/bin/hc \
- && for binary in herdr herdr-core osewa tailscale tailscaled uv uvx ; do \
-        if [ -e /usr/local/bin/${binary} ] ; then chown ubuntu:ubuntu /usr/local/bin/${binary} ; fi ; \
-    done \
+    ln -s herdr-core /usr/local/bin/hc \
  && install -d -o ubuntu -g ubuntu -m 0755 /usr/local/agent-cli /usr/local/agent-cli/bin /usr/local/npm /usr/local/npm/bin /usr/local/npm/lib /usr/local/uv /usr/local/uv/bin /usr/local/uv/tools ; \
     export PATH=/usr/local/go/bin:/opt/go/bin:/usr/local/bin:/usr/local/agent-cli/bin:/usr/local/npm/bin:/usr/local/uv/bin:/usr/local/share/antigravity-cli/bin:/usr/local/share/claude-code/bin:/usr/local/share/codex/bin:/usr/local/share/copilot-cli/bin:/usr/local/share/opencode/bin:${PATH} ; \
     missing="" ; \
@@ -536,15 +531,12 @@ ENTRYPOINT ["/init"]
 
 FROM public AS proprietary
 
-COPY --from=vscode /opt/vscode/ /
-COPY --from=moshi /usr/local/bin/moshi-hook /usr/local/bin/moshi-hook
+COPY --chown=ubuntu:ubuntu --from=vscode /opt/vscode/usr/local/bin/code /usr/local/bin/code
+COPY --chown=ubuntu:ubuntu --from=moshi /usr/local/bin/moshi-hook /usr/local/bin/moshi-hook
 COPY --from=rex /opt/rex/usr/bin/ /usr/bin/
 COPY --from=rex /opt/rex/usr/share/terminfo/ /usr/share/terminfo/
 COPY --from=rex /opt/rex/etc/ssh/ssh_config.d/50-rex.conf /etc/ssh/ssh_config.d/50-rex.conf
-COPY --from=agent-antigravity-cli /usr/local/share/antigravity-cli /usr/local/share/antigravity-cli
-COPY --from=agent-claude-code /usr/local/share/claude-code /usr/local/share/claude-code
-
-RUN chown -R ubuntu:ubuntu /usr/local/share/antigravity-cli /usr/local/share/claude-code \
- && chown ubuntu:ubuntu /usr/local/bin/code /usr/local/bin/moshi-hook
+COPY --chown=ubuntu:ubuntu --from=agent-antigravity-cli /usr/local/share/antigravity-cli /usr/local/share/antigravity-cli
+COPY --chown=ubuntu:ubuntu --from=agent-claude-code /usr/local/share/claude-code /usr/local/share/claude-code
 
 ENV SLEIPNIR_ENABLE_MOSHI=1
